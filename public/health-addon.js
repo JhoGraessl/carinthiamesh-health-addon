@@ -448,13 +448,15 @@
       font-size: 0.85rem;
     }
 
-    /* Injected Node Analytics Section */
+    /* Injected Node Analytics Section (Full-Width Card, no box-in-box) */
     .cmh-injected {
+      width: 100%;
+      grid-column: 1 / -1;
       margin: 16px 0;
       background: var(--cmh-card);
       border: 1px solid var(--cmh-border);
       border-radius: 8px;
-      padding: 16px 18px;
+      padding: 16px 20px;
     }
     .cmh-injected-head {
       display: flex;
@@ -477,23 +479,65 @@
     }
     .cmh-injected-metrics {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-      gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px 16px;
       margin-bottom: 14px;
+    }
+    .cmh-injected-metrics:last-child {
+      margin-bottom: 0;
+    }
+    .cmh-injected-metrics .cmh-stat-item {
+      min-width: 0;
+      border-left: 2px solid var(--cmh-border);
+      padding: 2px 0 2px 10px;
+    }
+    .cmh-injected-metrics .cmh-stat-label {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cmh-injected-metrics .cmh-stat-val {
+      font-size: 0.86rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .cmh-injected-charts {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--cmh-border);
     }
-    .cmh-injected-charts .cmh-card {
+    .cmh-injected-charts.cmh-charts-single {
+      grid-template-columns: 1fr;
+    }
+    @media (max-width: 720px) {
+      .cmh-injected-charts {
+        grid-template-columns: 1fr;
+      }
+    }
+    .cmh-inj-chart-panel {
+      min-width: 0;
       background: var(--cmh-bg);
+      border-radius: 6px;
+      padding: 12px 14px;
     }
 
-    /* Fallback Nav Active State */
-    [data-cmh-nav="health"].cmh-nav-active {
-      color: #a78bfa !important;
-      border-bottom-color: #a78bfa !important;
+    /* CoreScope-aligned Navbar Tab (Fallback & Hover/Active) */
+    [data-cmh-nav="health"].cmh-nav-fallback {
+      color: #9d8abf;
+      font-weight: 500;
+      text-decoration: none;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+    [data-cmh-nav="health"].cmh-nav-fallback:hover {
+      color: #ffffff;
+    }
+    [data-cmh-nav="health"].cmh-nav-active-fallback {
+      color: #ffffff !important;
+      background-color: rgba(167, 139, 250, 0.16) !important;
     }
   `;
 
@@ -708,6 +752,8 @@
       hours,
       decimals = 1,
       emptyText = 'Keine Verlaufsdaten',
+      width = 460,
+      height = 150,
     } = options;
 
     const valid = (points || []).filter((p) => isFiniteNum(p.value));
@@ -716,8 +762,8 @@
       return;
     }
 
-    const W = 460;
-    const H = 150;
+    const W = width;
+    const H = height;
     const padL = 46;
     const padR = 12;
     const padT = 12;
@@ -861,6 +907,29 @@
   // -------------------------------------------------------------------------
   // Navbar Integration (Idempotent via MutationObserver)
   // -------------------------------------------------------------------------
+  function isNavLinkActive(a) {
+    if (!a) return false;
+    if (a.getAttribute('aria-current') === 'page') return true;
+    const cls = a.className || '';
+    if (/\b(active|current|selected)\b/i.test(cls)) return true;
+    const href = (a.getAttribute('href') || '').toLowerCase();
+    const cur = (window.location.hash || '').toLowerCase();
+    if (href && href.length > 2 && cur.startsWith(href)) return true;
+    return false;
+  }
+
+  function isBrandLink(a, allLinks) {
+    if (!a) return false;
+    if (a.querySelector('img')) return true;
+    const cls = (a.className || '').toLowerCase();
+    if (/brand|logo/.test(cls)) return true;
+    const href = (a.getAttribute('href') || '').trim();
+    if ((href === '#' || href === '#/' || href === '/') && allLinks.length > 1) {
+      return true;
+    }
+    return false;
+  }
+
   function findNavContainer() {
     const selectors = [
       'header nav',
@@ -875,28 +944,85 @@
       const candidates = document.querySelectorAll(sel);
       for (const el of candidates) {
         if (el.closest('.cmh-root, .cmh-injected')) continue;
-        const hashLinks = el.querySelectorAll('a[href^="#/"], a[href^="#"]');
-        if (hashLinks.length >= 1) {
-          // Prefer the direct parent of the existing nav links
-          const firstParent = hashLinks[0].parentElement;
-          if (firstParent && firstParent.tagName === 'LI' && firstParent.parentElement) {
-            return { container: firstParent.parentElement, sampleLink: hashLinks[0], wrapLi: true };
-          }
-          return { container: firstParent || el, sampleLink: hashLinks[0], wrapLi: false };
+        const allHashLinks = Array.from(
+          el.querySelectorAll('a[href^="#/"], a[href^="#"]')
+        ).filter((a) => !a.hasAttribute('data-cmh-nav'));
+        if (allHashLinks.length === 0) continue;
+
+        const tabLinks = allHashLinks.filter((a) => !isBrandLink(a, allHashLinks));
+        const pool = tabLinks.length > 0 ? tabLinks : allHashLinks;
+
+        // Prefer a known CoreScope tab (Nodes, Analytics, Map, Packets) as reference
+        const preferredInactive =
+          pool.find(
+            (a) =>
+              !isNavLinkActive(a) &&
+              /nodes|analytics|map|packets|observers|channels/i.test(a.textContent || '')
+          ) || pool.find((a) => !isNavLinkActive(a));
+        const activeLink = pool.find((a) => isNavLinkActive(a)) || null;
+        const sampleLink = preferredInactive || pool[0];
+
+        const firstParent = sampleLink.parentElement;
+        if (firstParent && firstParent.tagName === 'LI' && firstParent.parentElement) {
+          return {
+            container: firstParent.parentElement,
+            sampleLink,
+            inactiveLink: preferredInactive || null,
+            activeLink,
+            wrapLi: true,
+          };
         }
+        return {
+          container: firstParent || el,
+          sampleLink,
+          inactiveLink: preferredInactive || null,
+          activeLink,
+          wrapLi: false,
+        };
       }
     }
     return null;
   }
 
+  function captureNavStyles(navInfo) {
+    if (!navInfo) return;
+    if (!state.navStyle) state.navStyle = {};
+
+    if (navInfo.inactiveLink) {
+      const cs = window.getComputedStyle(navInfo.inactiveLink);
+      state.navStyle.inactiveClassName = navInfo.inactiveLink.className || '';
+      state.navStyle.computedInactive = {
+        fontSize: cs.fontSize,
+        fontWeight: cs.fontWeight,
+        padding: cs.padding,
+        borderRadius: cs.borderRadius,
+        lineHeight: cs.lineHeight,
+        color: cs.color,
+      };
+    }
+
+    if (navInfo.activeLink) {
+      const cs = window.getComputedStyle(navInfo.activeLink);
+      state.navStyle.activeClassName = navInfo.activeLink.className || '';
+      state.navStyle.computedActive = {
+        color: cs.color,
+        backgroundColor: cs.backgroundColor,
+        fontWeight: cs.fontWeight,
+        borderBottomColor: cs.borderBottomColor,
+      };
+    }
+  }
+
   function ensureNavTab() {
+    const navInfo = findNavContainer();
+    captureNavStyles(navInfo);
+
     const existing = document.querySelector('[data-cmh-nav="health"]');
     if (existing && document.body.contains(existing)) {
       updateNavActiveState();
       return;
     }
 
-    const navInfo = findNavContainer();
     if (!navInfo) return;
 
     const { container, sampleLink, wrapLi } = navInfo;
@@ -904,14 +1030,6 @@
     link.href = '#/health';
     link.setAttribute('data-cmh-nav', 'health');
     link.textContent = 'Health';
-
-    if (sampleLink) {
-      // Clone visual classes from existing CoreScope nav tab without active state
-      const classes = Array.from(sampleLink.classList).filter(
-        (c) => !/active|current|selected/i.test(c)
-      );
-      if (classes.length) link.className = classes.join(' ');
-    }
 
     if (wrapLi) {
       const li = document.createElement('li');
@@ -934,13 +1052,50 @@
   function updateNavActiveState() {
     const link = document.querySelector('[data-cmh-nav="health"]');
     if (!link) return;
+
     const isHealth = isHealthRoute();
-    link.classList.toggle('active', isHealth);
-    link.classList.toggle('cmh-nav-active', isHealth);
+    const ns = state.navStyle || {};
+
     if (isHealth) {
+      if (ns.activeClassName) {
+        link.className = ns.activeClassName;
+      } else if (ns.inactiveClassName) {
+        link.className = `${ns.inactiveClassName} active cmh-nav-active-fallback`;
+      } else {
+        link.className = 'cmh-nav-fallback active cmh-nav-active-fallback';
+      }
       link.setAttribute('aria-current', 'page');
+
+      // Ensure active styling matches CoreScope's active tab if classes alone weren't enough
+      if (!ns.activeClassName && ns.computedActive) {
+        if (ns.computedActive.backgroundColor && ns.computedActive.backgroundColor !== 'rgba(0, 0, 0, 0)') {
+          link.style.backgroundColor = ns.computedActive.backgroundColor;
+        }
+        if (ns.computedActive.color) {
+          link.style.color = ns.computedActive.color;
+        }
+      } else {
+        link.style.backgroundColor = '';
+        link.style.color = '';
+      }
     } else {
+      if (ns.inactiveClassName) {
+        link.className = ns.inactiveClassName;
+      } else {
+        link.className = 'cmh-nav-fallback';
+      }
       link.removeAttribute('aria-current');
+      link.style.backgroundColor = '';
+      link.style.color = '';
+    }
+
+    // Apply exact typography/padding from inactive sibling if no CoreScope class was copied
+    if (!ns.inactiveClassName && ns.computedInactive) {
+      link.style.fontSize = ns.computedInactive.fontSize || '';
+      link.style.fontWeight = ns.computedInactive.fontWeight || '500';
+      link.style.padding = ns.computedInactive.padding || '';
+      link.style.borderRadius = ns.computedInactive.borderRadius || '';
+      link.style.lineHeight = ns.computedInactive.lineHeight || '';
     }
   }
 
@@ -1594,33 +1749,163 @@
     state.lastInjectedPubkey = null;
   }
 
-  function findInjectionContainer() {
+  function isHorizontalFlexRow(el) {
+    if (!el || el === document.body) return false;
+    const cs = window.getComputedStyle(el);
+    return (
+      (cs.display === 'flex' || cs.display === 'inline-flex') &&
+      cs.flexDirection !== 'column' &&
+      cs.flexDirection !== 'column-reverse'
+    );
+  }
+
+  function isBackOrTitleBar(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    if (tag === 'HEADER' || tag === 'NAV') return true;
+    const rect = el.getBoundingClientRect();
+    if (rect.height > 0 && rect.height < 85 && isHorizontalFlexRow(el)) {
+      const txt = (el.textContent || '').trim();
+      if (txt.includes('←') || el.querySelector('a[href="#/nodes"]')) return true;
+    }
+    return false;
+  }
+
+  function hasCardVisuals(el) {
+    if (!el || el === document.body) return false;
+    const cs = window.getComputedStyle(el);
+    const hasBorder =
+      cs.borderTopWidth && parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none';
+    const hasBg =
+      cs.backgroundColor &&
+      cs.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+      cs.backgroundColor !== 'transparent';
+    const hasRadius = cs.borderRadius && parseFloat(cs.borderRadius) >= 4;
+    return (hasBorder && hasRadius) || (hasBg && hasRadius);
+  }
+
+  function findNodeHeaderCard() {
+    const scope = document.querySelector('main') || document.getElementById('app') || document.body;
+    const actionEls = Array.from(scope.querySelectorAll('button, a')).filter((el) => {
+      if (el.closest('.cmh-root, .cmh-injected, header, nav')) return false;
+      if (el.offsetParent === null) return false;
+      const txt = (el.textContent || '').trim().toLowerCase();
+      return (
+        txt === 'copy url' ||
+        txt === 'open in map' ||
+        txt === 'analytics' ||
+        txt.includes('copy url') ||
+        txt.includes('open in map')
+      );
+    });
+
+    if (actionEls.length === 0) return null;
+
+    // Walk up from the action button to find the enclosing Node-Header-Card
+    // whose parent is a vertical page layout container (not a flex row).
+    let bestCard = null;
+    let cur = actionEls[0].parentElement;
+    while (
+      cur &&
+      cur !== document.body &&
+      cur !== document.documentElement &&
+      cur.tagName !== 'MAIN' &&
+      cur.id !== 'app' &&
+      cur.id !== 'root'
+    ) {
+      const rect = cur.getBoundingClientRect();
+      const parent = cur.parentElement;
+      if (
+        rect.width >= 360 &&
+        rect.height >= 64 &&
+        !isBackOrTitleBar(cur) &&
+        hasCardVisuals(cur) &&
+        parent &&
+        !isHorizontalFlexRow(parent)
+      ) {
+        bestCard = cur;
+      }
+      cur = parent;
+    }
+    return bestCard;
+  }
+
+  function findInjectionAnchor() {
+    // 1. Best placement: directly below the Node-Header-Card (Copy URL / Analytics / Open in Map)
+    const headerCard = findNodeHeaderCard();
+    if (headerCard) {
+      return { mode: 'after', el: headerCard };
+    }
+
+    // 2. Fallback: find vertical main content container (never a horizontal header/back bar)
     const selectors = [
-      'main [class*="detail"]',
-      'main [class*="analytics"]',
-      'main [class*="content"]',
+      'main > div',
       'main',
       '#content',
       '#app',
     ];
     for (const sel of selectors) {
-      const el = document.querySelector(sel);
-      if (el && !el.closest('.cmh-root, .cmh-injected') && el.offsetParent !== null) {
-        return el;
+      const candidates = document.querySelectorAll(sel);
+      for (const el of candidates) {
+        if (el.closest('.cmh-root, .cmh-injected, header, nav')) continue;
+        if (el.offsetParent === null) continue;
+        if (isBackOrTitleBar(el) || isHorizontalFlexRow(el)) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width >= 360) {
+          return { mode: 'append', el };
+        }
       }
     }
-    return document.body;
+    return { mode: 'append', el: document.body };
   }
 
   function renderInjectedSection(data) {
     const { latest, history = [] } = data;
     const isOnline = latest.online === 1;
     const battUseMv = history.some((h) => isFiniteNum(h.batt_mv));
+    const hasBattHistory = history.some((h) => isFiniteNum(h.batt_mv) || isFiniteNum(h.batt_pct));
+    const hasTempHistory = history.some((h) => isFiniteNum(h.temp_c));
+    const chartCount = (hasBattHistory ? 1 : 0) + (hasTempHistory ? 1 : 0);
 
     const existing = document.querySelector(`.cmh-injected[data-cmh-pubkey="${latest.pubkey}"]`);
     const section = existing || document.createElement('section');
     section.className = 'cmh-injected';
     section.setAttribute('data-cmh-pubkey', latest.pubkey);
+
+    const battVal = formatBattery(latest.batt_mv, latest.batt_pct);
+    const uptimeVal = formatUptime(latest.uptime_s);
+    const tempVal = formatTemp(latest.temp_c);
+    const noiseVal = formatNoiseFloor(latest.noise_floor);
+    const dutyVal = formatDutyCycle(latest.tx_duty_cycle_pct, latest.rx_duty_cycle_pct);
+    const rttSigVal = formatRttSignal(latest);
+
+    const chartsHtml =
+      chartCount > 0
+        ? `<div class="cmh-injected-charts ${chartCount === 1 ? 'cmh-charts-single' : ''}">
+            ${
+              hasBattHistory
+                ? `<div class="cmh-inj-chart-panel">
+                    <div class="cmh-card-head">
+                      <h4 class="cmh-card-title">Akku 24h (${battUseMv ? 'mV' : '%'})</h4>
+                      <span class="cmh-card-stat cmh-num ${batteryColorClass(latest.batt_mv, latest.batt_pct)}">${escHtml(battVal)}</span>
+                    </div>
+                    <div class="cmh-inj-chart-batt"></div>
+                  </div>`
+                : ''
+            }
+            ${
+              hasTempHistory
+                ? `<div class="cmh-inj-chart-panel">
+                    <div class="cmh-card-head">
+                      <h4 class="cmh-card-title">Temperatur 24h (°C)</h4>
+                      <span class="cmh-card-stat cmh-num ${tempColorClass(latest.temp_c)}">${escHtml(tempVal)}</span>
+                    </div>
+                    <div class="cmh-inj-chart-temp"></div>
+                  </div>`
+                : ''
+            }
+          </div>`
+        : '';
 
     section.innerHTML = `
       <div class="cmh-injected-head">
@@ -1642,73 +1927,76 @@
       <div class="cmh-injected-metrics cmh-num">
         <div class="cmh-stat-item">
           <div class="cmh-stat-label">Akku</div>
-          <div class="cmh-stat-val ${batteryColorClass(latest.batt_mv, latest.batt_pct)}">${escHtml(formatBattery(latest.batt_mv, latest.batt_pct))}</div>
+          <div class="cmh-stat-val ${batteryColorClass(latest.batt_mv, latest.batt_pct)}" title="${escHtml(battVal)}">${escHtml(battVal)}</div>
         </div>
         <div class="cmh-stat-item">
           <div class="cmh-stat-label">Uptime</div>
-          <div class="cmh-stat-val">${escHtml(formatUptime(latest.uptime_s))}</div>
+          <div class="cmh-stat-val" title="${escHtml(uptimeVal)}">${escHtml(uptimeVal)}</div>
         </div>
         <div class="cmh-stat-item">
           <div class="cmh-stat-label">Temperatur</div>
-          <div class="cmh-stat-val ${tempColorClass(latest.temp_c)}">${escHtml(formatTemp(latest.temp_c))}</div>
+          <div class="cmh-stat-val ${tempColorClass(latest.temp_c)}" title="${escHtml(tempVal)}">${escHtml(tempVal)}</div>
         </div>
         <div class="cmh-stat-item">
           <div class="cmh-stat-label">Noise Floor</div>
-          <div class="cmh-stat-val">${escHtml(formatNoiseFloor(latest.noise_floor))}</div>
+          <div class="cmh-stat-val" title="${escHtml(noiseVal)}">${escHtml(noiseVal)}</div>
         </div>
         <div class="cmh-stat-item">
           <div class="cmh-stat-label">Duty Cycle (TX / RX)</div>
-          <div class="cmh-stat-val">${escHtml(formatDutyCycle(latest.tx_duty_cycle_pct, latest.rx_duty_cycle_pct))}</div>
+          <div class="cmh-stat-val" title="${escHtml(dutyVal)}">${escHtml(dutyVal)}</div>
         </div>
         <div class="cmh-stat-item">
           <div class="cmh-stat-label">RTT / Signal</div>
-          <div class="cmh-stat-val">${escHtml(formatRttSignal(latest))}</div>
+          <div class="cmh-stat-val" title="${escHtml(rttSigVal)}">${escHtml(rttSigVal)}</div>
         </div>
       </div>
 
-      <div class="cmh-injected-charts">
-        <div class="cmh-card">
-          <div class="cmh-card-head">
-            <h4 class="cmh-card-title">Akku 24h (${battUseMv ? 'mV' : '%'})</h4>
-            <span class="cmh-card-stat cmh-num ${batteryColorClass(latest.batt_mv, latest.batt_pct)}">${escHtml(formatBattery(latest.batt_mv, latest.batt_pct))}</span>
-          </div>
-          <div class="cmh-inj-chart-batt"></div>
-        </div>
-        <div class="cmh-card">
-          <div class="cmh-card-head">
-            <h4 class="cmh-card-title">Temperatur 24h (°C)</h4>
-            <span class="cmh-card-stat cmh-num ${tempColorClass(latest.temp_c)}">${escHtml(formatTemp(latest.temp_c))}</span>
-          </div>
-          <div class="cmh-inj-chart-temp"></div>
-        </div>
-      </div>
+      ${chartsHtml}
     `;
 
     if (!existing) {
       removeInjectedSection();
-      const container = findInjectionContainer();
-      container.appendChild(section);
+      const anchor = findInjectionAnchor();
+      if (anchor.mode === 'after' && anchor.el && anchor.el.parentElement) {
+        const cs = window.getComputedStyle(anchor.el);
+        if (cs.borderRadius && parseFloat(cs.borderRadius) > 0) {
+          section.style.borderRadius = cs.borderRadius;
+        }
+        anchor.el.insertAdjacentElement('afterend', section);
+      } else {
+        anchor.el.appendChild(section);
+      }
     }
 
-    buildSvgChart(section.querySelector('.cmh-inj-chart-batt'), {
-      points: history.map((h) => ({
-        timestamp: h.timestamp,
-        value: battUseMv ? h.batt_mv : h.batt_pct,
-        extra: battUseMv && isFiniteNum(h.batt_pct) ? `${Math.round(h.batt_pct)}%` : null,
-      })),
-      color: '#4ade80',
-      unit: battUseMv ? 'mV' : '%',
-      hours: 24,
-      decimals: 0,
-    });
+    const chartW = chartCount === 1 ? 920 : 460;
 
-    buildSvgChart(section.querySelector('.cmh-inj-chart-temp'), {
-      points: history.map((h) => ({ timestamp: h.timestamp, value: h.temp_c })),
-      color: '#facc15',
-      unit: '°C',
-      hours: 24,
-      decimals: 1,
-    });
+    if (hasBattHistory) {
+      buildSvgChart(section.querySelector('.cmh-inj-chart-batt'), {
+        points: history.map((h) => ({
+          timestamp: h.timestamp,
+          value: battUseMv ? h.batt_mv : h.batt_pct,
+          extra: battUseMv && isFiniteNum(h.batt_pct) ? `${Math.round(h.batt_pct)}%` : null,
+        })),
+        color: '#4ade80',
+        unit: battUseMv ? 'mV' : '%',
+        hours: 24,
+        decimals: 0,
+        width: chartW,
+        height: 150,
+      });
+    }
+
+    if (hasTempHistory) {
+      buildSvgChart(section.querySelector('.cmh-inj-chart-temp'), {
+        points: history.map((h) => ({ timestamp: h.timestamp, value: h.temp_c })),
+        color: '#facc15',
+        unit: '°C',
+        hours: 24,
+        decimals: 1,
+        width: chartW,
+        height: 150,
+      });
+    }
 
     state.lastInjectedPubkey = latest.pubkey;
   }
@@ -1726,7 +2014,18 @@
     }
 
     const existing = document.querySelector(`.cmh-injected[data-cmh-pubkey="${pubkey}"]`);
-    if (existing && state.lastInjectedPubkey === pubkey) return;
+    if (existing && state.lastInjectedPubkey === pubkey) {
+      // If CoreScope finished rendering the Node-Header-Card asynchronously, reposition directly below it
+      const headerCard = findNodeHeaderCard();
+      if (headerCard && headerCard.parentElement && existing.previousElementSibling !== headerCard) {
+        const cs = window.getComputedStyle(headerCard);
+        if (cs.borderRadius && parseFloat(cs.borderRadius) > 0) {
+          existing.style.borderRadius = cs.borderRadius;
+        }
+        headerCard.insertAdjacentElement('afterend', existing);
+      }
+      return;
+    }
 
     try {
       const data = await fetchNodeHealth(pubkey, 24, false);
