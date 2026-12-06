@@ -1893,6 +1893,7 @@
     } else {
       renderListView(root);
     }
+    syncDocumentTitle();
   }
 
   // -------------------------------------------------------------------------
@@ -2602,6 +2603,47 @@
   }
 
   // -------------------------------------------------------------------------
+  // Browser Tab Title Guard (#/health & #/health/<pubkey>)
+  // -------------------------------------------------------------------------
+  function getExpectedHealthTitle() {
+    const route = parseHealthRoute();
+    if (!route) return null;
+    if (route.pubkey) {
+      const latest = state.detailData && state.detailData.latest;
+      if (latest && latest.pubkey === route.pubkey && latest.name) {
+        return `${latest.name} · Health — CarinthiaMesh`;
+      }
+      const fromList = state.repeaters.find(
+        (r) => r.pubkey && r.pubkey.toLowerCase() === route.pubkey
+      );
+      if (fromList && fromList.name) {
+        return `${fromList.name} · Health — CarinthiaMesh`;
+      }
+    }
+    return 'Health — CarinthiaMesh';
+  }
+
+  function syncDocumentTitle() {
+    const expected = getExpectedHealthTitle();
+    if (expected && document.title !== expected) {
+      document.title = expected;
+    }
+  }
+
+  function setupTitleObserver() {
+    const target = document.querySelector('title') || document.head;
+    if (!target) return;
+    const titleObserver = new MutationObserver(() => {
+      syncDocumentTitle();
+    });
+    titleObserver.observe(target, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  }
+
+  // -------------------------------------------------------------------------
   // Main Route & Observer Coordination
   // -------------------------------------------------------------------------
   function handleRouteChange() {
@@ -2612,6 +2654,7 @@
     if (healthRoute) {
       removeInjectedSection();
       mountHealthView();
+      syncDocumentTitle();
       startRefreshLoop();
 
       if (healthRoute.pubkey) {
@@ -2634,6 +2677,7 @@
 
   function init() {
     injectStyles();
+    setupTitleObserver();
     ensureNavTab();
     handleRouteChange();
 
