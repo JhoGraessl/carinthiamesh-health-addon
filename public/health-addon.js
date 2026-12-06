@@ -304,9 +304,19 @@
       background: var(--cmh-green);
       box-shadow: 0 0 6px rgba(74, 222, 128, 0.55);
     }
+    .cmh-dot-uncertain {
+      background: var(--cmh-yellow);
+      box-shadow: 0 0 6px rgba(250, 204, 21, 0.5);
+    }
     .cmh-dot-offline {
       background: var(--cmh-red);
       box-shadow: 0 0 6px rgba(248, 113, 113, 0.45);
+    }
+    .cmh-status-sub {
+      font-size: 0.78em;
+      font-weight: 400;
+      color: var(--cmh-muted);
+      font-variant-numeric: tabular-nums;
     }
     .cmh-c-green { color: var(--cmh-green); }
     .cmh-c-yellow { color: var(--cmh-yellow); }
@@ -317,22 +327,30 @@
     /* Detail View */
     .cmh-detail-topbar {
       display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--cmh-border);
+    }
+    .cmh-detail-head-row {
+      display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 16px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--cmh-border);
     }
     .cmh-detail-meta {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px 18px;
-      font-size: 0.8rem;
+      gap: 6px 10px;
+      font-size: 0.79rem;
       color: var(--cmh-muted);
-      margin-top: 6px;
+    }
+    .cmh-meta-sep {
+      color: var(--cmh-border);
+      user-select: none;
     }
     .cmh-copy-key {
       display: inline-flex;
@@ -644,10 +662,98 @@
     return typeof v === 'number' && Number.isFinite(v);
   }
 
-  function shortKey(pubkey) {
+  function shortKey(pubkey, headLen = 8, tailLen = 5) {
     if (!pubkey) return '—';
-    const s = String(pubkey);
-    return s.length > 16 ? s.slice(0, 8) + '…' + s.slice(-6) : s;
+    const s = String(pubkey).trim();
+    return s.length > headLen + tailLen + 3 ? s.slice(0, headLen) + '…' + s.slice(-tailLen) : s;
+  }
+
+  function getHealthStatus(row) {
+    let st = row && row.health_state;
+    const misses =
+      row && isFiniteNum(Number(row.consecutive_misses)) ? Number(row.consecutive_misses) : null;
+    if (!st) {
+      if (misses !== null) {
+        st = misses <= 2 ? 'online' : misses <= 4 ? 'uncertain' : 'offline';
+      } else {
+        st = row && row.online === 1 ? 'online' : 'offline';
+      }
+    }
+
+    if (st === 'online') {
+      return {
+        state: 'online',
+        label: 'Online',
+        colorClass: 'cmh-c-green',
+        dotClass: 'cmh-dot-online',
+        subText: '',
+        rank: 2,
+      };
+    }
+    if (st === 'uncertain') {
+      const m = misses !== null ? misses : 3;
+      return {
+        state: 'uncertain',
+        label: 'Unsicher',
+        colorClass: 'cmh-c-yellow',
+        dotClass: 'cmh-dot-uncertain',
+        subText: `${m}/5 verpasst`,
+        rank: 1,
+      };
+    }
+    return {
+      state: 'offline',
+      label: 'Offline',
+      colorClass: 'cmh-c-red',
+      dotClass: 'cmh-dot-offline',
+      subText: '',
+      rank: 0,
+    };
+  }
+
+  function renderStatusHtml(row, inlineStyle) {
+    const info = getHealthStatus(row);
+    const styleAttr = inlineStyle ? ` style="${inlineStyle}"` : '';
+    const subHtml = info.subText
+      ? `<span class="cmh-status-sub">(${escHtml(info.subText)})</span>`
+      : '';
+    return `<span class="cmh-status ${info.colorClass}"${styleAttr}><span class="cmh-dot ${info.dotClass}"></span>${escHtml(info.label)}${subHtml}</span>`;
+  }
+
+  function getObserverDisplay(latest) {
+    let readableName = null;
+    if (latest && latest.raw_json) {
+      try {
+        const raw = JSON.parse(latest.raw_json) || {};
+        readableName =
+          raw.observer_name ||
+          raw.observer_label ||
+          raw.collector_name ||
+          (raw.observer && typeof raw.observer === 'object' ? raw.observer.name : null) ||
+          null;
+      } catch (_) {
+        // ignore
+      }
+    }
+
+    const rawId = latest && latest.observer_id ? String(latest.observer_id).trim() : '';
+    if (readableName) {
+      return {
+        label: String(readableName),
+        copyValue: rawId || String(readableName),
+        tooltip: rawId ? `${readableName} (${rawId}) – klicken zum Kopieren` : String(readableName),
+        isMono: false,
+      };
+    }
+    if (!rawId) return null;
+
+    const looksLikeHexOrKey = rawId.length > 16 && /^[0-9a-fA-F:_-]+$/.test(rawId);
+    return {
+      label: looksLikeHexOrKey ? shortKey(rawId, 8, 4) : rawId,
+      copyValue: rawId,
+      tooltip: `${rawId} – klicken zum Kopieren`,
+      isMono: looksLikeHexOrKey,
+    };
   }
 
   function formatUptime(sec) {
@@ -1301,6 +1407,10 @@
         vb = (b.name || b.pubkey || '').toLowerCase();
         return va.localeCompare(vb) * dir;
       }
+      if (key === 'online') {
+        va = getHealthStatus(a).rank;
+        vb = getHealthStatus(b).rank;
+      }
       if (key === 'batt') {
         va = isFiniteNum(a.batt_pct) ? a.batt_pct : isFiniteNum(a.batt_mv) ? a.batt_mv / 100 : -Infinity;
         vb = isFiniteNum(b.batt_pct) ? b.batt_pct : isFiniteNum(b.batt_mv) ? b.batt_mv / 100 : -Infinity;
@@ -1319,7 +1429,8 @@
 
   function renderListView(root) {
     const total = state.repeaters.length;
-    const onlineCount = state.repeaters.filter((r) => r.online === 1).length;
+    const onlineCount = state.repeaters.filter((r) => getHealthStatus(r).state === 'online').length;
+    const uncertainCount = state.repeaters.filter((r) => getHealthStatus(r).state === 'uncertain').length;
     const battVals = state.repeaters.map((r) => r.batt_mv).filter(isFiniteNum);
     const avgBatt = battVals.length
       ? Math.round(battVals.reduce((a, b) => a + b, 0) / battVals.length)
@@ -1343,7 +1454,6 @@
       ? `<tr><td colspan="9" class="cmh-empty">Keine Repeater gefunden.</td></tr>`
       : rows
           .map((r) => {
-            const isOnline = r.online === 1;
             const battClass = batteryColorClass(r.batt_mv, r.batt_pct);
             const tempClass = tempColorClass(r.temp_c);
             return `
@@ -1355,10 +1465,7 @@
                   </div>
                 </td>
                 <td>
-                  <span class="cmh-status ${isOnline ? 'cmh-c-green' : 'cmh-c-red'}">
-                    <span class="cmh-dot ${isOnline ? 'cmh-dot-online' : 'cmh-dot-offline'}"></span>
-                    ${isOnline ? 'Online' : 'Offline'}
-                  </span>
+                  ${renderStatusHtml(r)}
                 </td>
                 <td class="cmh-num cmh-align-right ${battClass}">${escHtml(formatBattery(r.batt_mv, r.batt_pct))}</td>
                 <td class="cmh-num cmh-align-right">${escHtml(formatUptime(r.uptime_s))}</td>
@@ -1396,7 +1503,11 @@
               <span class="cmh-c-green">${onlineCount}</span>
               <span class="cmh-c-muted"> / ${total}</span>
             </div>
-            <div class="cmh-kpi-sub cmh-num">${total > 0 ? Math.round((onlineCount / total) * 100) + '% erreichbar' : '—'}</div>
+            <div class="cmh-kpi-sub cmh-num">${
+              total > 0
+                ? `${Math.round((onlineCount / total) * 100)}% erreichbar${uncertainCount > 0 ? ` · ${uncertainCount} unsicher` : ''}`
+                : '—'
+            }</div>
           </div>
           <div class="cmh-kpi">
             <div class="cmh-kpi-label">Ø Akkuspannung</div>
@@ -1534,8 +1645,8 @@
 
     const latest = state.detailData.latest;
     const history = state.detailData.history || [];
-    const isOnline = latest.online === 1;
     const pkt = parsePacketStats(latest);
+    const observerInfo = getObserverDisplay(latest);
 
     const totalFlood = (pkt.recv_flood || 0) + (pkt.sent_flood || 0);
     const totalDirect = (pkt.recv_direct || 0) + (pkt.sent_direct || 0);
@@ -1547,29 +1658,32 @@
     root.innerHTML = `
       <div class="cmh-container">
         <div class="cmh-detail-topbar">
-          <div>
+          <div class="cmh-detail-head-row">
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
               <a href="#/health" class="cmh-btn">← Übersicht</a>
               <h1 class="cmh-title">${escHtml(latest.name || 'Unbenannter Repeater')}</h1>
-              <span class="cmh-status ${isOnline ? 'cmh-c-green' : 'cmh-c-red'}">
-                <span class="cmh-dot ${isOnline ? 'cmh-dot-online' : 'cmh-dot-offline'}"></span>
-                ${isOnline ? 'Online' : 'Offline'}
-              </span>
+              ${renderStatusHtml(latest)}
             </div>
-            <div class="cmh-detail-meta">
-              <button type="button" class="cmh-copy-key cmh-mono" id="cmh-copy-pubkey" title="Pubkey kopieren">
-                ${escHtml(latest.pubkey)}
-              </button>
-              ${latest.observer_id ? `<span>Observer: <strong style="color:#ede9fe">${escHtml(latest.observer_id)}</strong></span>` : ''}
-              <span class="cmh-num" title="${escHtml(formatExactTime(latest.last_seen))}">
-                Letzter Check: ${escHtml(formatRelativeTime(latest.last_seen))} (${escHtml(formatExactTime(latest.last_seen))})
-              </span>
+            <div class="cmh-controls">
+              <button type="button" class="cmh-btn ${state.detailHours === 24 ? 'cmh-btn-active' : ''}" data-hours="24">24h</button>
+              <button type="button" class="cmh-btn ${state.detailHours === 168 ? 'cmh-btn-active' : ''}" data-hours="168">7d</button>
+              <button type="button" class="cmh-btn" id="cmh-detail-refresh">Aktualisieren</button>
             </div>
           </div>
-          <div class="cmh-controls">
-            <button type="button" class="cmh-btn ${state.detailHours === 24 ? 'cmh-btn-active' : ''}" data-hours="24">24h</button>
-            <button type="button" class="cmh-btn ${state.detailHours === 168 ? 'cmh-btn-active' : ''}" data-hours="168">7d</button>
-            <button type="button" class="cmh-btn" id="cmh-detail-refresh">Aktualisieren</button>
+          <div class="cmh-detail-meta">
+            <button type="button" class="cmh-copy-key cmh-mono" data-copy="${escHtml(latest.pubkey)}" title="${escHtml(latest.pubkey)} – klicken zum Kopieren">
+              ${escHtml(shortKey(latest.pubkey))}
+            </button>
+            ${
+              observerInfo
+                ? `<span class="cmh-meta-sep">·</span>
+                   <span>Observer: <button type="button" class="cmh-copy-key ${observerInfo.isMono ? 'cmh-mono' : ''}" data-copy="${escHtml(observerInfo.copyValue)}" title="${escHtml(observerInfo.tooltip)}" style="color:#ede9fe">${escHtml(observerInfo.label)}</button></span>`
+                : ''
+            }
+            <span class="cmh-meta-sep">·</span>
+            <span class="cmh-num" title="${escHtml(formatExactTime(latest.last_seen))}">
+              Letzter Check: ${escHtml(formatRelativeTime(latest.last_seen))} (${escHtml(formatExactTime(latest.last_seen))})
+            </span>
           </div>
         </div>
 
@@ -1752,11 +1866,11 @@
       refreshBtn.addEventListener('click', () => loadDetail(latest.pubkey, state.detailHours, false));
     }
 
-    const copyBtn = root.querySelector('#cmh-copy-pubkey');
-    if (copyBtn) {
+    root.querySelectorAll('button[data-copy]').forEach((copyBtn) => {
       copyBtn.addEventListener('click', () => {
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(latest.pubkey).then(() => {
+        const val = copyBtn.getAttribute('data-copy');
+        if (val && navigator.clipboard) {
+          navigator.clipboard.writeText(val).then(() => {
             const orig = copyBtn.textContent;
             copyBtn.textContent = 'Kopiert!';
             setTimeout(() => {
@@ -1765,7 +1879,7 @@
           });
         }
       });
-    }
+    });
   }
 
   function renderHealthView() {
@@ -1903,16 +2017,12 @@
   }
 
   function buildNodeDetailHealthRows(latest) {
-    const isOnline = latest.online === 1;
     const rows = [];
 
     // 1. Health Status
     const statusHtml = `
       <span class="cmh-kv-val">
-        <span class="cmh-status ${isOnline ? 'cmh-c-green' : 'cmh-c-red'}">
-          <span class="cmh-dot ${isOnline ? 'cmh-dot-online' : 'cmh-dot-offline'}"></span>
-          ${isOnline ? 'Online' : 'Offline'}
-        </span>
+        ${renderStatusHtml(latest)}
         <span class="cmh-kv-muted" title="${escHtml(formatExactTime(latest.last_seen))}">
           Check ${escHtml(formatRelativeTime(latest.last_seen))}
         </span>
@@ -2272,7 +2382,6 @@
 
   function renderInjectedSection(data) {
     const { latest, history = [] } = data;
-    const isOnline = latest.online === 1;
     const battUseMv = history.some((h) => isFiniteNum(h.batt_mv));
     const hasBattHistory = history.some((h) => isFiniteNum(h.batt_mv) || isFiniteNum(h.batt_pct));
     const hasTempHistory = history.some((h) => isFiniteNum(h.temp_c));
@@ -2322,10 +2431,7 @@
       <div class="cmh-injected-head">
         <h3 class="cmh-injected-title">
           <span>Repeater Health &amp; Telemetrie</span>
-          <span class="cmh-status ${isOnline ? 'cmh-c-green' : 'cmh-c-red'}" style="font-size:0.8rem">
-            <span class="cmh-dot ${isOnline ? 'cmh-dot-online' : 'cmh-dot-offline'}"></span>
-            ${isOnline ? 'Online' : 'Offline'}
-          </span>
+          ${renderStatusHtml(latest, 'font-size:0.8rem')}
         </h3>
         <div class="cmh-controls">
           <span class="cmh-subtitle cmh-num" title="${escHtml(formatExactTime(latest.last_seen))}">

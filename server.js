@@ -52,7 +52,9 @@ db.exec(`
     humidity REAL,
     pressure_hpa REAL,
     owner_info TEXT,
-    raw_json TEXT
+    raw_json TEXT,
+    consecutive_misses INTEGER DEFAULT 0,
+    last_ok_seen TEXT
   );
 
   CREATE TABLE IF NOT EXISTS repeater_history (
@@ -84,6 +86,17 @@ db.exec(`
     ON repeater_history (pubkey, timestamp);
 `);
 
+// Safe schema migration for existing databases
+const latestColumns = new Set(
+  db.prepare('PRAGMA table_info(repeater_latest)').all().map((col) => col.name)
+);
+if (!latestColumns.has('consecutive_misses')) {
+  db.exec('ALTER TABLE repeater_latest ADD COLUMN consecutive_misses INTEGER DEFAULT 0');
+}
+if (!latestColumns.has('last_ok_seen')) {
+  db.exec('ALTER TABLE repeater_latest ADD COLUMN last_ok_seen TEXT');
+}
+
 // Prepared statements
 const stmtUpsertLatest = db.prepare(`
   INSERT INTO repeater_latest (
@@ -91,35 +104,47 @@ const stmtUpsertLatest = db.prepare(`
     rtt_ms, rssi, snr, batt_mv, batt_pct,
     uptime_s, noise_floor, packets_recv, packets_sent,
     tx_duty_cycle_pct, rx_duty_cycle_pct,
-    temp_c, humidity, pressure_hpa, owner_info, raw_json
+    temp_c, humidity, pressure_hpa, owner_info, raw_json,
+    consecutive_misses, last_ok_seen
   ) VALUES (
     @pubkey, @name, @observer_id, @last_seen, @online,
     @rtt_ms, @rssi, @snr, @batt_mv, @batt_pct,
     @uptime_s, @noise_floor, @packets_recv, @packets_sent,
     @tx_duty_cycle_pct, @rx_duty_cycle_pct,
-    @temp_c, @humidity, @pressure_hpa, @owner_info, @raw_json
+    @temp_c, @humidity, @pressure_hpa, @owner_info, @raw_json,
+    @consecutive_misses, @last_ok_seen
   )
   ON CONFLICT(pubkey) DO UPDATE SET
     name              = COALESCE(excluded.name, repeater_latest.name),
     observer_id       = COALESCE(excluded.observer_id, repeater_latest.observer_id),
     last_seen         = excluded.last_seen,
     online            = excluded.online,
-    rtt_ms            = excluded.rtt_ms,
-    rssi              = excluded.rssi,
-    snr               = excluded.snr,
-    batt_mv           = COALESCE(excluded.batt_mv, repeater_latest.batt_mv),
-    batt_pct          = COALESCE(excluded.batt_pct, repeater_latest.batt_pct),
-    uptime_s          = COALESCE(excluded.uptime_s, repeater_latest.uptime_s),
-    noise_floor       = COALESCE(excluded.noise_floor, repeater_latest.noise_floor),
-    packets_recv      = COALESCE(excluded.packets_recv, repeater_latest.packets_recv),
-    packets_sent      = COALESCE(excluded.packets_sent, repeater_latest.packets_sent),
-    tx_duty_cycle_pct = COALESCE(excluded.tx_duty_cycle_pct, repeater_latest.tx_duty_cycle_pct),
-    rx_duty_cycle_pct = COALESCE(excluded.rx_duty_cycle_pct, repeater_latest.rx_duty_cycle_pct),
-    temp_c            = COALESCE(excluded.temp_c, repeater_latest.temp_c),
-    humidity          = COALESCE(excluded.humidity, repeater_latest.humidity),
-    pressure_hpa      = COALESCE(excluded.pressure_hpa, repeater_latest.pressure_hpa),
+    consecutive_misses = CASE
+      WHEN excluded.online = 1 THEN 0
+      WHEN repeater_latest.last_seen IS NOT NULL AND excluded.last_seen = repeater_latest.last_seen
+        THEN COALESCE(repeater_latest.consecutive_misses, 0)
+      ELSE COALESCE(repeater_latest.consecutive_misses, 0) + 1
+    END,
+    last_ok_seen      = CASE
+      WHEN excluded.online = 1 THEN excluded.last_seen
+      ELSE repeater_latest.last_ok_seen
+    END,
+    rtt_ms            = CASE WHEN excluded.online = 1 THEN excluded.rtt_ms ELSE COALESCE(excluded.rtt_ms, repeater_latest.rtt_ms) END,
+    rssi              = CASE WHEN excluded.online = 1 THEN excluded.rssi ELSE COALESCE(excluded.rssi, repeater_latest.rssi) END,
+    snr               = CASE WHEN excluded.online = 1 THEN excluded.snr ELSE COALESCE(excluded.snr, repeater_latest.snr) END,
+    batt_mv           = CASE WHEN excluded.online = 1 THEN excluded.batt_mv ELSE COALESCE(excluded.batt_mv, repeater_latest.batt_mv) END,
+    batt_pct          = CASE WHEN excluded.online = 1 THEN excluded.batt_pct ELSE COALESCE(excluded.batt_pct, repeater_latest.batt_pct) END,
+    uptime_s          = CASE WHEN excluded.online = 1 THEN excluded.uptime_s ELSE COALESCE(excluded.uptime_s, repeater_latest.uptime_s) END,
+    noise_floor       = CASE WHEN excluded.online = 1 THEN excluded.noise_floor ELSE COALESCE(excluded.noise_floor, repeater_latest.noise_floor) END,
+    packets_recv      = CASE WHEN excluded.online = 1 THEN excluded.packets_recv ELSE COALESCE(excluded.packets_recv, repeater_latest.packets_recv) END,
+    packets_sent      = CASE WHEN excluded.online = 1 THEN excluded.packets_sent ELSE COALESCE(excluded.packets_sent, repeater_latest.packets_sent) END,
+    tx_duty_cycle_pct = CASE WHEN excluded.online = 1 THEN excluded.tx_duty_cycle_pct ELSE COALESCE(excluded.tx_duty_cycle_pct, repeater_latest.tx_duty_cycle_pct) END,
+    rx_duty_cycle_pct = CASE WHEN excluded.online = 1 THEN excluded.rx_duty_cycle_pct ELSE COALESCE(excluded.rx_duty_cycle_pct, repeater_latest.rx_duty_cycle_pct) END,
+    temp_c            = CASE WHEN excluded.online = 1 THEN excluded.temp_c ELSE COALESCE(excluded.temp_c, repeater_latest.temp_c) END,
+    humidity          = CASE WHEN excluded.online = 1 THEN excluded.humidity ELSE COALESCE(excluded.humidity, repeater_latest.humidity) END,
+    pressure_hpa      = CASE WHEN excluded.online = 1 THEN excluded.pressure_hpa ELSE COALESCE(excluded.pressure_hpa, repeater_latest.pressure_hpa) END,
     owner_info        = COALESCE(excluded.owner_info, repeater_latest.owner_info),
-    raw_json          = excluded.raw_json
+    raw_json          = CASE WHEN excluded.online = 1 THEN excluded.raw_json ELSE COALESCE(repeater_latest.raw_json, excluded.raw_json) END
   WHERE repeater_latest.last_seen IS NULL
      OR excluded.last_seen >= repeater_latest.last_seen
 `);
@@ -454,6 +479,8 @@ function parseHealthPayload(topic, rawString) {
     pressure_hpa: toNumber(firstDefined(payload.pressure_hpa, tel.pressure_hpa)),
     owner_info: ownerInfo,
     raw_json: rawString,
+    consecutive_misses: online === 1 ? 0 : 1,
+    last_ok_seen: online === 1 ? lastSeen : null,
   };
 }
 
@@ -538,10 +565,29 @@ app.get('/api/health/status', (req, res) => {
   });
 });
 
+function computeHealthState(consecutiveMisses) {
+  const misses = Number.isFinite(Number(consecutiveMisses)) ? Number(consecutiveMisses) : 0;
+  if (misses <= 2) return 'online';
+  if (misses <= 4) return 'uncertain';
+  return 'offline';
+}
+
+function enrichLatestRow(row) {
+  if (!row) return row;
+  const consecutive_misses = Number.isFinite(Number(row.consecutive_misses))
+    ? Number(row.consecutive_misses)
+    : 0;
+  return {
+    ...row,
+    consecutive_misses,
+    health_state: computeHealthState(consecutive_misses),
+  };
+}
+
 // GET /api/health/repeaters -> All entries from repeater_latest sorted by name
 app.get('/api/health/repeaters', (req, res) => {
   try {
-    const rows = stmtGetAllRepeaters.all();
+    const rows = stmtGetAllRepeaters.all().map(enrichLatestRow);
     res.json(rows);
   } catch (err) {
     console.error('[api] Error fetching repeaters:', err.message);
@@ -562,10 +608,11 @@ app.get('/api/health/node/:pubkey', (req, res) => {
       ? Math.min(168, Math.max(1, rawHours))
       : 24;
 
-    const latest = stmtGetLatestByPubkey.get(pubkey);
-    if (!latest) {
+    const latestRow = stmtGetLatestByPubkey.get(pubkey);
+    if (!latestRow) {
       return res.status(404).json({ error: 'Repeater not found' });
     }
+    const latest = enrichLatestRow(latestRow);
 
     const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
     const history = stmtGetHistoryByPubkey.all(pubkey, since);
