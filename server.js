@@ -1,0 +1,619 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const mqtt = require('mqtt');
+const Database = require('better-sqlite3');
+
+// ---------------------------------------------------------------------------
+// Configuration via Environment Variables
+// ---------------------------------------------------------------------------
+const CONFIG = {
+  port: parseInt(process.env.PORT || '3080', 10),
+  mqttUrl: process.env.MQTT_URL || 'mqtt://10.110.100.121:1883',
+  mqttUser: process.env.MQTT_USER || '',
+  mqttPass: process.env.MQTT_PASS || '',
+  mqttTopic: process.env.MQTT_TOPIC || 'carinthiamesh/health/#',
+  dbPath: process.env.DB_PATH || './data/health.db',
+  retentionDays: Math.max(1, parseInt(process.env.RETENTION_DAYS || '30', 10)),
+};
+
+// ---------------------------------------------------------------------------
+// SQLite Database Setup (WAL Mode)
+// ---------------------------------------------------------------------------
+const resolvedDbPath = path.resolve(CONFIG.dbPath);
+fs.mkdirSync(path.dirname(resolvedDbPath), { recursive: true });
+
+const db = new Database(resolvedDbPath);
+db.pragma('journal_mode = WAL');
+db.pragma('synchronous = NORMAL');
+db.pragma('busy_timeout = 5000');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS repeater_latest (
+    pubkey TEXT PRIMARY KEY,
+    name TEXT,
+    observer_id TEXT,
+    last_seen TEXT,
+    online INTEGER,
+    rtt_ms REAL,
+    rssi REAL,
+    snr REAL,
+    batt_mv REAL,
+    batt_pct REAL,
+    uptime_s INTEGER,
+    noise_floor REAL,
+    packets_recv INTEGER,
+    packets_sent INTEGER,
+    tx_duty_cycle_pct REAL,
+    rx_duty_cycle_pct REAL,
+    temp_c REAL,
+    humidity REAL,
+    pressure_hpa REAL,
+    owner_info TEXT,
+    raw_json TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS repeater_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pubkey TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    online INTEGER,
+    rtt_ms REAL,
+    rssi REAL,
+    snr REAL,
+    batt_mv REAL,
+    batt_pct REAL,
+    uptime_s INTEGER,
+    noise_floor REAL,
+    tx_duty_cycle_pct REAL,
+    rx_duty_cycle_pct REAL,
+    temp_c REAL,
+    humidity REAL,
+    pressure_hpa REAL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_repeater_history_pubkey
+    ON repeater_history (pubkey);
+
+  CREATE INDEX IF NOT EXISTS idx_repeater_history_timestamp
+    ON repeater_history (timestamp);
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_repeater_history_pubkey_ts
+    ON repeater_history (pubkey, timestamp);
+`);
+
+// Prepared statements
+const stmtUpsertLatest = db.prepare(`
+  INSERT INTO repeater_latest (
+    pubkey, name, observer_id, last_seen, online,
+    rtt_ms, rssi, snr, batt_mv, batt_pct,
+    uptime_s, noise_floor, packets_recv, packets_sent,
+    tx_duty_cycle_pct, rx_duty_cycle_pct,
+    temp_c, humidity, pressure_hpa, owner_info, raw_json
+  ) VALUES (
+    @pubkey, @name, @observer_id, @last_seen, @online,
+    @rtt_ms, @rssi, @snr, @batt_mv, @batt_pct,
+    @uptime_s, @noise_floor, @packets_recv, @packets_sent,
+    @tx_duty_cycle_pct, @rx_duty_cycle_pct,
+    @temp_c, @humidity, @pressure_hpa, @owner_info, @raw_json
+  )
+  ON CONFLICT(pubkey) DO UPDATE SET
+    name              = COALESCE(excluded.name, repeater_latest.name),
+    observer_id       = COALESCE(excluded.observer_id, repeater_latest.observer_id),
+    last_seen         = excluded.last_seen,
+    online            = excluded.online,
+    rtt_ms            = excluded.rtt_ms,
+    rssi              = excluded.rssi,
+    snr               = excluded.snr,
+    batt_mv           = COALESCE(excluded.batt_mv, repeater_latest.batt_mv),
+    batt_pct          = COALESCE(excluded.batt_pct, repeater_latest.batt_pct),
+    uptime_s          = COALESCE(excluded.uptime_s, repeater_latest.uptime_s),
+    noise_floor       = COALESCE(excluded.noise_floor, repeater_latest.noise_floor),
+    packets_recv      = COALESCE(excluded.packets_recv, repeater_latest.packets_recv),
+    packets_sent      = COALESCE(excluded.packets_sent, repeater_latest.packets_sent),
+    tx_duty_cycle_pct = COALESCE(excluded.tx_duty_cycle_pct, repeater_latest.tx_duty_cycle_pct),
+    rx_duty_cycle_pct = COALESCE(excluded.rx_duty_cycle_pct, repeater_latest.rx_duty_cycle_pct),
+    temp_c            = COALESCE(excluded.temp_c, repeater_latest.temp_c),
+    humidity          = COALESCE(excluded.humidity, repeater_latest.humidity),
+    pressure_hpa      = COALESCE(excluded.pressure_hpa, repeater_latest.pressure_hpa),
+    owner_info        = COALESCE(excluded.owner_info, repeater_latest.owner_info),
+    raw_json          = excluded.raw_json
+  WHERE repeater_latest.last_seen IS NULL
+     OR excluded.last_seen >= repeater_latest.last_seen
+`);
+
+const stmtInsertHistory = db.prepare(`
+  INSERT OR IGNORE INTO repeater_history (
+    pubkey, timestamp, online, rtt_ms, rssi, snr,
+    batt_mv, batt_pct, uptime_s, noise_floor,
+    tx_duty_cycle_pct, rx_duty_cycle_pct,
+    temp_c, humidity, pressure_hpa
+  ) VALUES (
+    @pubkey, @timestamp, @online, @rtt_ms, @rssi, @snr,
+    @batt_mv, @batt_pct, @uptime_s, @noise_floor,
+    @tx_duty_cycle_pct, @rx_duty_cycle_pct,
+    @temp_c, @humidity, @pressure_hpa
+  )
+`);
+
+const stmtGetAllRepeaters = db.prepare(`
+  SELECT *
+  FROM repeater_latest
+  ORDER BY
+    CASE WHEN name IS NULL OR TRIM(name) = '' THEN 1 ELSE 0 END,
+    LOWER(name) ASC,
+    pubkey ASC
+`);
+
+const stmtGetLatestByPubkey = db.prepare(`
+  SELECT *
+  FROM repeater_latest
+  WHERE LOWER(pubkey) = LOWER(?)
+  LIMIT 1
+`);
+
+const stmtGetHistoryByPubkey = db.prepare(`
+  SELECT
+    id, pubkey, timestamp, online, rtt_ms, rssi, snr,
+    batt_mv, batt_pct, uptime_s, noise_floor,
+    tx_duty_cycle_pct, rx_duty_cycle_pct,
+    temp_c, humidity, pressure_hpa
+  FROM repeater_history
+  WHERE LOWER(pubkey) = LOWER(?)
+    AND timestamp >= ?
+  ORDER BY timestamp ASC
+`);
+
+const stmtCleanupHistory = db.prepare(`
+  DELETE FROM repeater_history
+  WHERE timestamp < ?
+`);
+
+const stmtCountRepeaters = db.prepare(`
+  SELECT COUNT(*) AS count FROM repeater_latest
+`);
+
+const ingestTransaction = db.transaction((record) => {
+  stmtUpsertLatest.run(record);
+  stmtInsertHistory.run({
+    pubkey: record.pubkey,
+    timestamp: record.last_seen,
+    online: record.online,
+    rtt_ms: record.rtt_ms,
+    rssi: record.rssi,
+    snr: record.snr,
+    batt_mv: record.batt_mv,
+    batt_pct: record.batt_pct,
+    uptime_s: record.uptime_s,
+    noise_floor: record.noise_floor,
+    tx_duty_cycle_pct: record.tx_duty_cycle_pct,
+    rx_duty_cycle_pct: record.rx_duty_cycle_pct,
+    temp_c: record.temp_c,
+    humidity: record.humidity,
+    pressure_hpa: record.pressure_hpa,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Daily Retention Cleanup Job
+// ---------------------------------------------------------------------------
+function runRetentionCleanup() {
+  try {
+    const cutoff = new Date(
+      Date.now() - CONFIG.retentionDays * 24 * 60 * 60 * 1000
+    ).toISOString();
+    const info = stmtCleanupHistory.run(cutoff);
+    if (info.changes > 0) {
+      console.log(
+        `[cleanup] Deleted ${info.changes} history rows older than ${CONFIG.retentionDays}d (cutoff ${cutoff})`
+      );
+    }
+  } catch (err) {
+    console.error('[cleanup] Failed to clean old history rows:', err.message);
+  }
+}
+
+runRetentionCleanup();
+const cleanupInterval = setInterval(runRetentionCleanup, 24 * 60 * 60 * 1000);
+cleanupInterval.unref();
+
+// ---------------------------------------------------------------------------
+// Payload Parsing Helpers
+// ---------------------------------------------------------------------------
+function toNumber(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toInt(val) {
+  const n = toNumber(val);
+  return n === null ? null : Math.round(n);
+}
+
+function toIsoTimestamp(val) {
+  if (val === null || val === undefined || val === '') {
+    return new Date().toISOString();
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    // Detect seconds vs milliseconds
+    const ms = val < 1e12 ? val * 1000 : val;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (/^\d+(\.\d+)?$/.test(trimmed)) {
+      return toIsoTimestamp(Number(trimmed));
+    }
+    const d = new Date(trimmed);
+    return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+  }
+  return new Date().toISOString();
+}
+
+function firstDefined(...values) {
+  for (const v of values) {
+    if (v !== undefined && v !== null && v !== '') return v;
+  }
+  return null;
+}
+
+function extractTelemetryFields(telemetry) {
+  const result = { temp_c: null, humidity: null, pressure_hpa: null, batt_mv: null };
+  if (!telemetry) return result;
+
+  if (Array.isArray(telemetry)) {
+    for (const item of telemetry) {
+      if (!item || typeof item !== 'object') continue;
+      const type = String(item.type || item.name || item.sensor || '').toLowerCase();
+      const val = toNumber(firstDefined(item.value, item.val));
+      if (val === null) continue;
+      if (result.temp_c === null && (type.includes('temp') || type === 'temperature')) {
+        result.temp_c = val;
+      } else if (result.humidity === null && (type.includes('hum') || type === 'rh')) {
+        result.humidity = val;
+      } else if (
+        result.pressure_hpa === null &&
+        (type.includes('press') || type.includes('baro'))
+      ) {
+        result.pressure_hpa = val;
+      } else if (result.batt_mv === null && type.includes('volt')) {
+        result.batt_mv = val < 50 ? Math.round(val * 1000) : val;
+      }
+    }
+    return result;
+  }
+
+  if (typeof telemetry === 'object') {
+    result.temp_c = toNumber(
+      firstDefined(telemetry.temp_c, telemetry.temperature, telemetry.temp)
+    );
+    result.humidity = toNumber(
+      firstDefined(telemetry.humidity, telemetry.humidity_pct, telemetry.rh)
+    );
+    result.pressure_hpa = toNumber(
+      firstDefined(telemetry.pressure_hpa, telemetry.pressure, telemetry.barometer)
+    );
+    const v = toNumber(
+      firstDefined(telemetry.batt_mv, telemetry.battery_mv, telemetry.voltage_mv)
+    );
+    if (v !== null) {
+      result.batt_mv = v;
+    } else {
+      const volts = toNumber(firstDefined(telemetry.voltage, telemetry.battery_v));
+      if (volts !== null) {
+        result.batt_mv = volts < 50 ? Math.round(volts * 1000) : volts;
+      }
+    }
+  }
+  return result;
+}
+
+function parseHealthPayload(topic, rawString) {
+  let payload;
+  try {
+    payload = JSON.parse(rawString);
+  } catch (err) {
+    return null;
+  }
+
+  if (!payload || typeof payload !== 'object') return null;
+
+  // Extract pubkey from topic `carinthiamesh/health/<pubkey>` or payload
+  const topicParts = String(topic || '').split('/').filter(Boolean);
+  const topicPubkey = topicParts.length >= 3 ? topicParts[topicParts.length - 1] : null;
+  const rawPubkey = firstDefined(
+    topicPubkey,
+    payload.pubkey,
+    payload.public_key,
+    payload.node_id
+  );
+  if (!rawPubkey) return null;
+
+  const pubkey = String(rawPubkey).trim().toLowerCase();
+  if (!pubkey || pubkey === 'status' || pubkey === 'meta') return null;
+
+  const statusObj =
+    payload.status && typeof payload.status === 'object' ? payload.status : {};
+  const tel = extractTelemetryFields(payload.telemetry);
+
+  const lastSeen = toIsoTimestamp(
+    firstDefined(
+      payload.timestamp,
+      payload.last_seen,
+      payload.checked_at,
+      payload.ts,
+      statusObj.timestamp
+    )
+  );
+
+  // Online flag
+  let online = 0;
+  const onlineRaw = firstDefined(
+    payload.online,
+    payload.reachable,
+    statusObj.online,
+    typeof payload.status === 'string' ? payload.status : null
+  );
+  if (typeof onlineRaw === 'boolean') {
+    online = onlineRaw ? 1 : 0;
+  } else if (typeof onlineRaw === 'number') {
+    online = onlineRaw ? 1 : 0;
+  } else if (typeof onlineRaw === 'string') {
+    online = ['1', 'true', 'online', 'ok', 'up'].includes(onlineRaw.toLowerCase()) ? 1 : 0;
+  } else if (Object.keys(statusObj).length > 0) {
+    online = 1;
+  }
+
+  const uptimeS = toInt(
+    firstDefined(payload.uptime_s, payload.uptime, statusObj.uptime_s, statusObj.uptime)
+  );
+
+  const battMv = toNumber(
+    firstDefined(
+      payload.batt_mv,
+      payload.battery_mv,
+      statusObj.batt_mv,
+      statusObj.battery_mv,
+      statusObj.bat,
+      tel.batt_mv
+    )
+  );
+
+  const battPct = toNumber(
+    firstDefined(
+      payload.batt_pct,
+      payload.battery_pct,
+      statusObj.batt_pct,
+      statusObj.battery_pct
+    )
+  );
+
+  // Duty cycle: use explicit value or calculate from tx_air_secs / rx_air_secs & uptime
+  let txDuty = toNumber(
+    firstDefined(
+      payload.tx_duty_cycle_pct,
+      statusObj.tx_duty_cycle_pct,
+      payload.tx_duty_pct
+    )
+  );
+  if (txDuty === null && uptimeS && uptimeS > 0) {
+    const txAir = toNumber(firstDefined(statusObj.tx_air_secs, payload.tx_air_secs));
+    if (txAir !== null) {
+      txDuty = Number(((txAir / uptimeS) * 100).toFixed(3));
+    }
+  }
+
+  let rxDuty = toNumber(
+    firstDefined(
+      payload.rx_duty_cycle_pct,
+      statusObj.rx_duty_cycle_pct,
+      payload.rx_duty_pct
+    )
+  );
+  if (rxDuty === null && uptimeS && uptimeS > 0) {
+    const rxAir = toNumber(firstDefined(statusObj.rx_air_secs, payload.rx_air_secs));
+    if (rxAir !== null) {
+      rxDuty = Number(((rxAir / uptimeS) * 100).toFixed(3));
+    }
+  }
+
+  let ownerInfo = firstDefined(payload.owner_info, payload.owner, statusObj.owner_info);
+  if (ownerInfo !== null && typeof ownerInfo === 'object') {
+    ownerInfo = JSON.stringify(ownerInfo);
+  } else if (ownerInfo !== null) {
+    ownerInfo = String(ownerInfo);
+  }
+
+  return {
+    pubkey,
+    name: firstDefined(payload.name, payload.node_name, payload.adv_name),
+    observer_id: firstDefined(payload.observer_id, payload.observer, payload.collector),
+    last_seen: lastSeen,
+    online,
+    rtt_ms: toNumber(firstDefined(payload.rtt_ms, payload.rtt, statusObj.rtt_ms)),
+    rssi: toNumber(firstDefined(payload.rssi, statusObj.last_rssi, statusObj.rssi)),
+    snr: toNumber(firstDefined(payload.snr, statusObj.last_snr, statusObj.snr)),
+    batt_mv: battMv,
+    batt_pct: battPct,
+    uptime_s: uptimeS,
+    noise_floor: toNumber(firstDefined(payload.noise_floor, statusObj.noise_floor)),
+    packets_recv: toInt(
+      firstDefined(payload.packets_recv, statusObj.packets_recv, statusObj.nb_recv)
+    ),
+    packets_sent: toInt(
+      firstDefined(payload.packets_sent, statusObj.packets_sent, statusObj.nb_sent)
+    ),
+    tx_duty_cycle_pct: txDuty,
+    rx_duty_cycle_pct: rxDuty,
+    temp_c: toNumber(firstDefined(payload.temp_c, payload.temperature, tel.temp_c)),
+    humidity: toNumber(firstDefined(payload.humidity, tel.humidity)),
+    pressure_hpa: toNumber(firstDefined(payload.pressure_hpa, tel.pressure_hpa)),
+    owner_info: ownerInfo,
+    raw_json: rawString,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// MQTT Client & Ingest
+// ---------------------------------------------------------------------------
+let mqttConnected = false;
+
+const mqttOptions = {
+  reconnectPeriod: 5000,
+  connectTimeout: 15000,
+  clean: true,
+};
+if (CONFIG.mqttUser) mqttOptions.username = CONFIG.mqttUser;
+if (CONFIG.mqttPass) mqttOptions.password = CONFIG.mqttPass;
+
+const mqttClient = mqtt.connect(CONFIG.mqttUrl, mqttOptions);
+
+mqttClient.on('connect', () => {
+  mqttConnected = true;
+  console.log(`[mqtt] Connected to ${CONFIG.mqttUrl}`);
+  mqttClient.subscribe(CONFIG.mqttTopic, { qos: 0 }, (err) => {
+    if (err) {
+      console.error(`[mqtt] Subscribe error (${CONFIG.mqttTopic}):`, err.message);
+    } else {
+      console.log(`[mqtt] Subscribed to ${CONFIG.mqttTopic}`);
+    }
+  });
+});
+
+mqttClient.on('reconnect', () => {
+  console.log('[mqtt] Reconnecting...');
+});
+
+mqttClient.on('close', () => {
+  mqttConnected = false;
+});
+
+mqttClient.on('error', (err) => {
+  console.error('[mqtt] Error:', err.message);
+});
+
+mqttClient.on('message', (topic, messageBuffer) => {
+  const rawString = messageBuffer.toString('utf8').trim();
+  if (!rawString) return;
+
+  const record = parseHealthPayload(topic, rawString);
+  if (!record) return;
+
+  try {
+    ingestTransaction(record);
+  } catch (err) {
+    console.error(`[db] Failed to ingest message for ${record.pubkey}:`, err.message);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Express HTTP Server & REST API
+// ---------------------------------------------------------------------------
+const app = express();
+app.disable('x-powered-by');
+
+// CORS headers enabled by default for all routes
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  return next();
+});
+
+// Health / status endpoint for monitoring & Docker healthcheck
+app.get('/api/health/status', (req, res) => {
+  const row = stmtCountRepeaters.get();
+  res.json({
+    ok: true,
+    mqtt_connected: mqttConnected,
+    repeaters_count: row ? row.count : 0,
+    uptime_s: Math.floor(process.uptime()),
+  });
+});
+
+// GET /api/health/repeaters -> All entries from repeater_latest sorted by name
+app.get('/api/health/repeaters', (req, res) => {
+  try {
+    const rows = stmtGetAllRepeaters.all();
+    res.json(rows);
+  } catch (err) {
+    console.error('[api] Error fetching repeaters:', err.message);
+    res.status(500).json({ error: 'Database error' });
+  }
+});
+
+// GET /api/health/node/:pubkey?hours=24 -> { latest, history } (1..168 hours)
+app.get('/api/health/node/:pubkey', (req, res) => {
+  try {
+    const pubkey = String(req.params.pubkey || '').trim().toLowerCase();
+    if (!pubkey) {
+      return res.status(400).json({ error: 'Invalid pubkey' });
+    }
+
+    const rawHours = parseInt(req.query.hours, 10);
+    const hours = Number.isFinite(rawHours)
+      ? Math.min(168, Math.max(1, rawHours))
+      : 24;
+
+    const latest = stmtGetLatestByPubkey.get(pubkey);
+    if (!latest) {
+      return res.status(404).json({ error: 'Repeater not found' });
+    }
+
+    const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+    const history = stmtGetHistoryByPubkey.all(pubkey, since);
+
+    return res.json({ latest, history });
+  } catch (err) {
+    console.error('[api] Error fetching node health:', err.message);
+    return res.status(500).json({ error: 'Database error' });
+  }
+});
+
+// GET /addon/health-addon.js -> Serve frontend plugin
+const addonScriptPath = path.join(__dirname, 'public', 'health-addon.js');
+app.get('/addon/health-addon.js', (req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(addonScriptPath);
+});
+
+// GET / -> Standalone preview page for local testing
+const previewHtmlPath = path.join(__dirname, 'public', 'index.html');
+app.get('/', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.sendFile(previewHtmlPath);
+});
+
+const server = app.listen(CONFIG.port, () => {
+  console.log(`[http] carinthiamesh-health-addon listening on port ${CONFIG.port}`);
+  console.log(`[db]   SQLite database: ${resolvedDbPath} (retention: ${CONFIG.retentionDays}d)`);
+});
+
+// ---------------------------------------------------------------------------
+// Graceful Shutdown
+// ---------------------------------------------------------------------------
+function shutdown(signal) {
+  console.log(`[sys] Received ${signal}, shutting down...`);
+  clearInterval(cleanupInterval);
+  mqttClient.end(true);
+  server.close(() => {
+    try {
+      db.close();
+    } catch (_) {
+      // ignore
+    }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CarinthiaMesh Health Addon – Preview</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #0f0a24;
+      color: #ede9fe;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+    }
+    header {
+      background: #1e1045;
+      border-bottom: 1px solid #352a55;
+      height: 54px;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .brand {
+      font-weight: 600;
+      font-size: 0.95rem;
+      letter-spacing: -0.01em;
+      color: #ede9fe;
+    }
+    .brand span {
+      color: #a78bfa;
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 100%;
+    }
+    .nav-tab {
+      color: #a59ec4;
+      text-decoration: none;
+      font-size: 0.85rem;
+      font-weight: 500;
+      padding: 0 12px;
+      height: 100%;
+      display: inline-flex;
+      align-items: center;
+      border-bottom: 2px solid transparent;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+    .nav-tab:hover {
+      color: #ede9fe;
+    }
+    .nav-tab.active {
+      color: #a78bfa;
+      border-bottom-color: #a78bfa;
+    }
+    main {
+      min-height: calc(100vh - 54px);
+    }
+    .preview-placeholder {
+      max-width: 960px;
+      margin: 32px auto;
+      padding: 20px 24px;
+      background: #1a1338;
+      border: 1px solid #352a55;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      color: #a59ec4;
+      line-height: 1.6;
+    }
+    .preview-placeholder code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #a78bfa;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Carinthia<span>Mesh</span> · Health Addon Preview</div>
+    <nav>
+      <a href="#/nodes" class="nav-tab">Nodes</a>
+      <a href="#/analytics" class="nav-tab">Analytics</a>
+    </nav>
+  </header>
+  <main>
+    <div class="preview-placeholder">
+      Standalone-Vorschau für <code>carinthiamesh-health-addon</code>.<br />
+      Klicke oben auf <strong>Health</strong> (<code>#/health</code>) oder teste die Node-Analytics-Injection über
+      <code>#/analytics/&lt;64-char-pubkey&gt;</code>.
+    </div>
+  </main>
+
+  <script>
+    if (!window.location.hash) {
+      window.location.hash = '#/health';
+    }
+  </script>
+  <script src="/addon/health-addon.js"></script>
+</body>
+</html>

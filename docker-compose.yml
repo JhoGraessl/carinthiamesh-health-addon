@@ -1,0 +1,17 @@
+services:
+  health-addon:
+    build: .
+    container_name: carinthiamesh-health-addon
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3080}:3080"
+    environment:
+      PORT: 3080
+      MQTT_URL: ${MQTT_URL:-mqtt://10.110.100.121:1883}
+      MQTT_USER: ${MQTT_USER:-}
+      MQTT_PASS: ${MQTT_PASS:-}
+      MQTT_TOPIC: ${MQTT_TOPIC:-carinthiamesh/health/#}
+      DB_PATH: /app/data/health.db
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
+    volumes:
+      - ./data:/app/data
