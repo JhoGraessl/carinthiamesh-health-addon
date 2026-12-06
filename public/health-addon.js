@@ -79,6 +79,19 @@
       font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       box-sizing: border-box;
     }
+    [data-cm-health-row="1"] {
+      --cmh-bg: #0f0a24;
+      --cmh-surface: #1e1045;
+      --cmh-card: #1a1338;
+      --cmh-hover: #221a48;
+      --cmh-border: #352a55;
+      --cmh-accent: #a78bfa;
+      --cmh-green: #4ade80;
+      --cmh-yellow: #facc15;
+      --cmh-red: #f87171;
+      --cmh-text: #ede9fe;
+      --cmh-muted: #9d8abf;
+    }
     .cmh-root *, .cmh-injected * {
       box-sizing: border-box;
     }
@@ -538,6 +551,71 @@
     [data-cmh-nav="health"].cmh-nav-active-fallback {
       color: #ffffff !important;
       background-color: rgba(167, 139, 250, 0.16) !important;
+    }
+
+    /* Compact Node-Detail Table Rows (#/nodes/<pubkey>) */
+    .cmh-kv-val {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      font-variant-numeric: tabular-nums;
+      color: #ede9fe;
+    }
+    .cmh-kv-muted {
+      color: #9d8abf;
+      font-size: 0.82em;
+    }
+    .cmh-kv-link {
+      color: #a78bfa;
+      text-decoration: none;
+      font-size: 0.82em;
+      margin-left: 4px;
+      transition: color 0.15s ease;
+    }
+    .cmh-kv-link:hover {
+      color: #ffffff;
+      text-decoration: underline;
+    }
+    .cmh-kv-bar {
+      display: inline-flex;
+      width: 96px;
+      height: 6px;
+      background: #2a2048;
+      border-radius: 999px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .cmh-kv-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+    .cmh-kv-bar-seg {
+      height: 100%;
+    }
+    .cmh-kv-fallback-card {
+      width: 100%;
+      margin: 14px 0;
+      background: #1a1338;
+      border: 1px solid #352a55;
+      border-radius: 8px;
+      overflow: hidden;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .cmh-kv-fallback-row {
+      display: grid;
+      grid-template-columns: minmax(140px, 200px) 1fr;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      border-top: 1px solid #352a55;
+      font-size: 0.85rem;
+    }
+    .cmh-kv-fallback-row:first-child {
+      border-top: none;
+    }
+    .cmh-kv-fallback-label {
+      color: #9d8abf;
     }
   `;
 
@@ -1744,9 +1822,342 @@
     return null;
   }
 
+  function isNodesDetailRoute() {
+    return /^#\/nodes?\/[0-9a-fA-F]{64}(?:[/?#].*)?$/i.test(window.location.hash || '');
+  }
+
+  function removeNodeDetailRows() {
+    document.querySelectorAll('[data-cm-health-row="1"]').forEach((el) => el.remove());
+  }
+
   function removeInjectedSection() {
     document.querySelectorAll('.cmh-injected').forEach((el) => el.remove());
+    removeNodeDetailRows();
     state.lastInjectedPubkey = null;
+  }
+
+  function findNodeDetailTable() {
+    const scope = document.querySelector('main') || document.getElementById('app') || document.body;
+    const labelRegex = /^(status|last heard|traffic share|bridge score|location|first seen|advertised)$/i;
+
+    const allEls = scope.querySelectorAll('th, td, dt, span, div, label, p');
+    let matchedLabel = null;
+    for (const el of allEls) {
+      if (el.closest('.cmh-root, .cmh-injected, [data-cm-health-row="1"], header, nav')) continue;
+      if (el.children.length > 0) continue;
+      if (el.offsetParent === null) continue;
+      const txt = (el.textContent || '').trim();
+      if (labelRegex.test(txt)) {
+        matchedLabel = el;
+        // Prefer Traffic share / Bridge score / Location as they are strictly inside the bottom detail table
+        if (/^(traffic share|bridge score|location|last heard)$/i.test(txt)) {
+          break;
+        }
+      }
+    }
+
+    if (!matchedLabel) return null;
+
+    // Case 1: Standard HTML <table>
+    const table = matchedLabel.closest('table');
+    if (table) {
+      const sampleRow = matchedLabel.closest('tr');
+      const tbody = (sampleRow && sampleRow.parentElement) || table.querySelector('tbody') || table;
+      return { kind: 'table', container: tbody, sampleRow };
+    }
+
+    // Case 2: Definition list <dl>
+    const dl = matchedLabel.closest('dl');
+    if (dl) {
+      const sampleDt = matchedLabel.closest('dt') || matchedLabel;
+      const sampleDd = sampleDt.nextElementSibling;
+      return { kind: 'dl', container: dl, sampleLabel: sampleDt, sampleValue: sampleDd };
+    }
+
+    // Case 3: Div/Flex/Grid key-value rows
+    let row = matchedLabel.parentElement;
+    while (
+      row &&
+      row !== scope &&
+      row !== document.body &&
+      row.parentElement &&
+      row.parentElement !== document.body
+    ) {
+      const parent = row.parentElement;
+      const siblings = Array.from(parent.children).filter(
+        (c) => !c.hasAttribute('data-cm-health-row') && c.offsetParent !== null
+      );
+      if (row.children.length >= 2 && siblings.length >= 3) {
+        return {
+          kind: 'rows',
+          container: parent,
+          sampleRow: row,
+          sampleLabel: row.children[0],
+          sampleValue: row.children[1],
+        };
+      }
+      row = parent;
+    }
+
+    return null;
+  }
+
+  function buildNodeDetailHealthRows(latest) {
+    const isOnline = latest.online === 1;
+    const rows = [];
+
+    // 1. Health Status
+    const statusHtml = `
+      <span class="cmh-kv-val">
+        <span class="cmh-status ${isOnline ? 'cmh-c-green' : 'cmh-c-red'}">
+          <span class="cmh-dot ${isOnline ? 'cmh-dot-online' : 'cmh-dot-offline'}"></span>
+          ${isOnline ? 'Online' : 'Offline'}
+        </span>
+        <span class="cmh-kv-muted" title="${escHtml(formatExactTime(latest.last_seen))}">
+          Check ${escHtml(formatRelativeTime(latest.last_seen))}
+        </span>
+        <a href="#/health/${escHtml(latest.pubkey)}" class="cmh-kv-link">Details →</a>
+      </span>
+    `;
+    rows.push({ label: 'Health Status', html: statusHtml });
+
+    // 2. Akku (progress bar + % + mV)
+    if (isFiniteNum(latest.batt_pct) || isFiniteNum(latest.batt_mv)) {
+      const pct = isFiniteNum(latest.batt_pct)
+        ? Math.max(0, Math.min(100, latest.batt_pct))
+        : null;
+      const barColor =
+        pct !== null
+          ? pct >= 50
+            ? '#4ade80'
+            : pct >= 25
+            ? '#facc15'
+            : '#f87171'
+          : isFiniteNum(latest.batt_mv)
+          ? latest.batt_mv >= 3800
+            ? '#4ade80'
+            : latest.batt_mv >= 3550
+            ? '#facc15'
+            : '#f87171'
+          : '#a78bfa';
+
+      const barHtml =
+        pct !== null
+          ? `<span class="cmh-kv-bar"><span class="cmh-kv-bar-fill" style="width:${pct.toFixed(0)}%;background:${barColor}"></span></span>`
+          : '';
+      const pctText = pct !== null ? `<span style="color:${barColor};font-weight:500">${Math.round(pct)}%</span>` : '';
+      const mvText = isFiniteNum(latest.batt_mv)
+        ? `<span class="cmh-kv-muted">${Math.round(latest.batt_mv)} mV</span>`
+        : '';
+
+      rows.push({
+        label: 'Akku',
+        html: `<span class="cmh-kv-val">${barHtml}${pctText}${mvText}</span>`,
+      });
+    }
+
+    // 3. Duty Cycle (compact TX/RX bar + TX X% · RX Y%)
+    if (isFiniteNum(latest.tx_duty_cycle_pct) || isFiniteNum(latest.rx_duty_cycle_pct)) {
+      const tx = isFiniteNum(latest.tx_duty_cycle_pct) ? Math.max(0, latest.tx_duty_cycle_pct) : 0;
+      const rx = isFiniteNum(latest.rx_duty_cycle_pct) ? Math.max(0, latest.rx_duty_cycle_pct) : 0;
+      const txW = Math.min(100, tx);
+      const rxW = Math.min(100 - txW, rx);
+      const txStr = isFiniteNum(latest.tx_duty_cycle_pct) ? `TX ${tx.toFixed(1)}%` : 'TX —';
+      const rxStr = isFiniteNum(latest.rx_duty_cycle_pct) ? `RX ${rx.toFixed(1)}%` : 'RX —';
+
+      rows.push({
+        label: 'Duty Cycle',
+        html: `
+          <span class="cmh-kv-val">
+            <span class="cmh-kv-bar" title="${escHtml(txStr + ' · ' + rxStr)}">
+              <span class="cmh-kv-bar-seg" style="width:${txW.toFixed(1)}%;background:#a78bfa"></span>
+              <span class="cmh-kv-bar-seg" style="width:${rxW.toFixed(1)}%;background:#4ade80"></span>
+            </span>
+            <span>${escHtml(txStr)} <span class="cmh-kv-muted">·</span> ${escHtml(rxStr)}</span>
+          </span>
+        `,
+      });
+    }
+
+    // 4. Uptime
+    if (isFiniteNum(latest.uptime_s)) {
+      rows.push({
+        label: 'Uptime',
+        html: `<span class="cmh-kv-val">${escHtml(formatUptime(latest.uptime_s))}</span>`,
+      });
+    }
+
+    // 5. Noise Floor / RTT
+    const nfRttParts = [];
+    if (isFiniteNum(latest.noise_floor)) {
+      nfRttParts.push(`${Math.round(latest.noise_floor)} dBm`);
+    }
+    const rttPart = isFiniteNum(latest.rtt_ms) ? `${Math.round(latest.rtt_ms)} ms` : null;
+    const sigInner = [];
+    if (isFiniteNum(latest.rssi)) sigInner.push(`${Math.round(latest.rssi)} dBm`);
+    if (isFiniteNum(latest.snr)) sigInner.push(`${latest.snr.toFixed(1)} dB`);
+    if (rttPart && sigInner.length) {
+      nfRttParts.push(`${rttPart} (${sigInner.join(' / ')})`);
+    } else if (rttPart) {
+      nfRttParts.push(rttPart);
+    } else if (sigInner.length) {
+      nfRttParts.push(sigInner.join(' / '));
+    }
+
+    if (nfRttParts.length) {
+      rows.push({
+        label: 'Noise Floor / RTT',
+        html: `<span class="cmh-kv-val">${escHtml(nfRttParts.join(' · '))}</span>`,
+      });
+    }
+
+    // 6. Temperatur (only when a real sensor value is present)
+    if (isFiniteNum(latest.temp_c)) {
+      const extra = [];
+      if (isFiniteNum(latest.humidity)) extra.push(`${latest.humidity.toFixed(0)}% rF`);
+      if (isFiniteNum(latest.pressure_hpa)) extra.push(`${latest.pressure_hpa.toFixed(1)} hPa`);
+      const extraHtml = extra.length
+        ? `<span class="cmh-kv-muted">(${escHtml(extra.join(' · '))})</span>`
+        : '';
+      rows.push({
+        label: 'Temperatur',
+        html: `<span class="cmh-kv-val ${tempColorClass(latest.temp_c)}">${escHtml(formatTemp(latest.temp_c))} ${extraHtml}</span>`,
+      });
+    }
+
+    return rows;
+  }
+
+  function renderNodeDetailTableRows(data) {
+    const { latest } = data;
+    if (!latest) return;
+
+    // Ensure no big analytics card is shown on #/nodes/<pubkey>
+    document.querySelectorAll('.cmh-injected').forEach((el) => el.remove());
+
+    const existingRows = document.querySelectorAll(
+      `[data-cm-health-row="1"][data-cmh-pubkey="${latest.pubkey}"]`
+    );
+    if (existingRows.length > 0) return;
+
+    removeNodeDetailRows();
+
+    const rowDefs = buildNodeDetailHealthRows(latest);
+    if (rowDefs.length === 0) return;
+
+    const target = findNodeDetailTable();
+
+    if (target && target.kind === 'table' && target.container) {
+      const sampleCells = target.sampleRow ? Array.from(target.sampleRow.children) : [];
+      const labelTag = sampleCells[0] ? sampleCells[0].tagName.toLowerCase() : 'td';
+      const valTag = sampleCells[1] ? sampleCells[1].tagName.toLowerCase() : 'td';
+      const rowCls = target.sampleRow ? target.sampleRow.className : '';
+      const labelCls = sampleCells[0] ? sampleCells[0].className : '';
+      const valCls = sampleCells[1] ? sampleCells[1].className : '';
+
+      for (const def of rowDefs) {
+        const tr = document.createElement('tr');
+        if (rowCls) tr.className = rowCls;
+        tr.setAttribute('data-cm-health-row', '1');
+        tr.setAttribute('data-cmh-pubkey', latest.pubkey);
+
+        const c1 = document.createElement(labelTag);
+        if (labelCls) c1.className = labelCls;
+        if (!labelCls) c1.style.color = '#9d8abf';
+        c1.textContent = def.label;
+
+        const c2 = document.createElement(valTag);
+        if (valCls) c2.className = valCls;
+        c2.innerHTML = def.html;
+
+        tr.appendChild(c1);
+        tr.appendChild(c2);
+        target.container.appendChild(tr);
+      }
+      state.lastInjectedPubkey = latest.pubkey;
+      return;
+    }
+
+    if (target && target.kind === 'dl' && target.container) {
+      const dtCls = target.sampleLabel ? target.sampleLabel.className : '';
+      const ddCls = target.sampleValue ? target.sampleValue.className : '';
+
+      for (const def of rowDefs) {
+        const dt = document.createElement('dt');
+        if (dtCls) dt.className = dtCls;
+        else dt.style.color = '#9d8abf';
+        dt.setAttribute('data-cm-health-row', '1');
+        dt.setAttribute('data-cmh-pubkey', latest.pubkey);
+        dt.textContent = def.label;
+
+        const dd = document.createElement('dd');
+        if (ddCls) dd.className = ddCls;
+        dd.setAttribute('data-cm-health-row', '1');
+        dd.setAttribute('data-cmh-pubkey', latest.pubkey);
+        dd.innerHTML = def.html;
+
+        target.container.appendChild(dt);
+        target.container.appendChild(dd);
+      }
+      state.lastInjectedPubkey = latest.pubkey;
+      return;
+    }
+
+    if (target && target.kind === 'rows' && target.container) {
+      const rowTag = target.sampleRow ? target.sampleRow.tagName.toLowerCase() : 'div';
+      const labelTag = target.sampleLabel ? target.sampleLabel.tagName.toLowerCase() : 'div';
+      const valTag = target.sampleValue ? target.sampleValue.tagName.toLowerCase() : 'div';
+      const rowCls = target.sampleRow ? target.sampleRow.className : '';
+      const labelCls = target.sampleLabel ? target.sampleLabel.className : '';
+      const valCls = target.sampleValue ? target.sampleValue.className : '';
+
+      for (const def of rowDefs) {
+        const rowEl = document.createElement(rowTag);
+        if (rowCls) rowEl.className = rowCls;
+        rowEl.setAttribute('data-cm-health-row', '1');
+        rowEl.setAttribute('data-cmh-pubkey', latest.pubkey);
+
+        const c1 = document.createElement(labelTag);
+        if (labelCls) c1.className = labelCls;
+        if (!labelCls) c1.style.color = '#9d8abf';
+        c1.textContent = def.label;
+
+        const c2 = document.createElement(valTag);
+        if (valCls) c2.className = valCls;
+        c2.innerHTML = def.html;
+
+        rowEl.appendChild(c1);
+        rowEl.appendChild(c2);
+        target.container.appendChild(rowEl);
+      }
+      state.lastInjectedPubkey = latest.pubkey;
+      return;
+    }
+
+    // Fallback: visually identical key-value card appended to main content below the map
+    const fallbackCard = document.createElement('div');
+    fallbackCard.className = 'cmh-kv-fallback-card';
+    fallbackCard.setAttribute('data-cm-health-row', '1');
+    fallbackCard.setAttribute('data-cmh-pubkey', latest.pubkey);
+    fallbackCard.innerHTML = rowDefs
+      .map(
+        (def) => `
+        <div class="cmh-kv-fallback-row">
+          <div class="cmh-kv-fallback-label">${escHtml(def.label)}</div>
+          <div>${def.html}</div>
+        </div>
+      `
+      )
+      .join('');
+
+    const anchor = findInjectionAnchor();
+    if (anchor.mode === 'append' && anchor.el) {
+      anchor.el.appendChild(fallbackCard);
+    } else {
+      const mainEl = document.querySelector('main') || document.body;
+      mainEl.appendChild(fallbackCard);
+    }
+    state.lastInjectedPubkey = latest.pubkey;
   }
 
   function isHorizontalFlexRow(el) {
@@ -2013,6 +2424,39 @@
       return;
     }
 
+    // Route-specific behavior: #/nodes/<pubkey> gets compact rows in the bottom detail table
+    if (isNodesDetailRoute()) {
+      document.querySelectorAll('.cmh-injected').forEach((el) => el.remove());
+
+      const existingRows = document.querySelectorAll(
+        `[data-cm-health-row="1"][data-cmh-pubkey="${pubkey}"]`
+      );
+      if (existingRows.length > 0 && state.lastInjectedPubkey === pubkey) {
+        // If fallback card was used before CoreScope rendered the detail table, upgrade into table
+        const isFallback = existingRows[0].classList.contains('cmh-kv-fallback-card');
+        if (!isFallback || !findNodeDetailTable()) {
+          return;
+        }
+        removeNodeDetailRows();
+      }
+
+      try {
+        const data = await fetchNodeHealth(pubkey, 24, false);
+        if (isHealthRoute() || !isNodesDetailRoute() || detectActivePubkey() !== pubkey) return;
+
+        if (data && data.latest) {
+          renderNodeDetailTableRows(data);
+        } else {
+          removeNodeDetailRows();
+        }
+      } catch (_) {
+        // Silently ignore network errors
+      }
+      return;
+    }
+
+    // #/analytics and other pages: keep existing full Health & Chart card untouched
+    removeNodeDetailRows();
     const existing = document.querySelector(`.cmh-injected[data-cmh-pubkey="${pubkey}"]`);
     if (existing && state.lastInjectedPubkey === pubkey) {
       // If CoreScope finished rendering the Node-Header-Card asynchronously, reposition directly below it
@@ -2030,7 +2474,7 @@
     try {
       const data = await fetchNodeHealth(pubkey, 24, false);
       // Verify route/pubkey hasn't changed while fetching
-      if (isHealthRoute() || detectActivePubkey() !== pubkey) return;
+      if (isHealthRoute() || isNodesDetailRoute() || detectActivePubkey() !== pubkey) return;
 
       if (data && data.latest) {
         renderInjectedSection(data);
@@ -2089,7 +2533,11 @@
     const observer = new MutationObserver((mutations) => {
       let relevant = false;
       for (const m of mutations) {
-        if (m.target && m.target.closest && m.target.closest('.cmh-root, .cmh-injected')) {
+        if (
+          m.target &&
+          m.target.closest &&
+          m.target.closest('.cmh-root, .cmh-injected, [data-cm-health-row="1"]')
+        ) {
           continue;
         }
         relevant = true;
