@@ -721,16 +721,19 @@
   }
 
   function getObserverDisplay(latest) {
-    let readableName = null;
-    if (latest && latest.raw_json) {
+    let readableName =
+      latest && latest.observer_name ? String(latest.observer_name).trim() : null;
+
+    if (!readableName && latest && latest.raw_json) {
       try {
         const raw = JSON.parse(latest.raw_json) || {};
-        readableName =
+        const fallbackName =
           raw.observer_name ||
           raw.observer_label ||
           raw.collector_name ||
           (raw.observer && typeof raw.observer === 'object' ? raw.observer.name : null) ||
           null;
+        if (fallbackName) readableName = String(fallbackName).trim();
       } catch (_) {
         // ignore
       }
@@ -739,9 +742,9 @@
     const rawId = latest && latest.observer_id ? String(latest.observer_id).trim() : '';
     if (readableName) {
       return {
-        label: String(readableName),
-        copyValue: rawId || String(readableName),
-        tooltip: rawId ? `${readableName} (${rawId}) – klicken zum Kopieren` : String(readableName),
+        label: readableName,
+        copyValue: rawId || readableName,
+        tooltip: rawId || readableName,
         isMono: false,
       };
     }
@@ -751,7 +754,7 @@
     return {
       label: looksLikeHexOrKey ? shortKey(rawId, 8, 4) : rawId,
       copyValue: rawId,
-      tooltip: `${rawId} – klicken zum Kopieren`,
+      tooltip: rawId,
       isMono: looksLikeHexOrKey,
     };
   }
@@ -1392,6 +1395,7 @@
       return (
         (r.name && r.name.toLowerCase().includes(q)) ||
         (r.pubkey && r.pubkey.toLowerCase().includes(q)) ||
+        (r.observer_name && r.observer_name.toLowerCase().includes(q)) ||
         (r.observer_id && r.observer_id.toLowerCase().includes(q))
       );
     });

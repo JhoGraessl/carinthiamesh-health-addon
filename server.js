@@ -35,6 +35,7 @@ db.exec(`
     pubkey TEXT PRIMARY KEY,
     name TEXT,
     observer_id TEXT,
+    observer_name TEXT,
     last_seen TEXT,
     online INTEGER,
     rtt_ms REAL,
@@ -96,18 +97,21 @@ if (!latestColumns.has('consecutive_misses')) {
 if (!latestColumns.has('last_ok_seen')) {
   db.exec('ALTER TABLE repeater_latest ADD COLUMN last_ok_seen TEXT');
 }
+if (!latestColumns.has('observer_name')) {
+  db.exec('ALTER TABLE repeater_latest ADD COLUMN observer_name TEXT');
+}
 
 // Prepared statements
 const stmtUpsertLatest = db.prepare(`
   INSERT INTO repeater_latest (
-    pubkey, name, observer_id, last_seen, online,
+    pubkey, name, observer_id, observer_name, last_seen, online,
     rtt_ms, rssi, snr, batt_mv, batt_pct,
     uptime_s, noise_floor, packets_recv, packets_sent,
     tx_duty_cycle_pct, rx_duty_cycle_pct,
     temp_c, humidity, pressure_hpa, owner_info, raw_json,
     consecutive_misses, last_ok_seen
   ) VALUES (
-    @pubkey, @name, @observer_id, @last_seen, @online,
+    @pubkey, @name, @observer_id, @observer_name, @last_seen, @online,
     @rtt_ms, @rssi, @snr, @batt_mv, @batt_pct,
     @uptime_s, @noise_floor, @packets_recv, @packets_sent,
     @tx_duty_cycle_pct, @rx_duty_cycle_pct,
@@ -117,6 +121,7 @@ const stmtUpsertLatest = db.prepare(`
   ON CONFLICT(pubkey) DO UPDATE SET
     name              = COALESCE(excluded.name, repeater_latest.name),
     observer_id       = COALESCE(excluded.observer_id, repeater_latest.observer_id),
+    observer_name     = COALESCE(excluded.observer_name, repeater_latest.observer_name),
     last_seen         = excluded.last_seen,
     online            = excluded.online,
     consecutive_misses = CASE
@@ -457,6 +462,11 @@ function parseHealthPayload(topic, rawString) {
     pubkey,
     name: firstDefined(payload.name, payload.node_name, payload.adv_name),
     observer_id: firstDefined(payload.observer_id, payload.observer, payload.collector),
+    observer_name: firstDefined(
+      payload.observer_name,
+      payload.observer_label,
+      payload.collector_name
+    ),
     last_seen: lastSeen,
     online,
     rtt_ms: toNumber(firstDefined(payload.rtt_ms, payload.rtt, statusObj.rtt_ms)),
