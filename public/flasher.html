@@ -3,16 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Web-Flasher — CarinthiaMesh</title>
-  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <title>Observer Web-Flasher — CarinthiaMesh</title>
   <style>
     :root {
       --bg: #0d0a1a;
       --surface: #16112b;
-      --surface-hover: #1d1638;
+      --surface-hover: #1c1636;
       --surface-active: #1f1740;
-      --border: #2c224c;
-      --border-strong: #3d3066;
+      --border: #2a204a;
+      --border-strong: #3b2e66;
       --accent: #a78bfa;
       --accent-hover: #c4b5fd;
       --green: #4ade80;
@@ -49,13 +48,13 @@
     }
 
     .header-inner {
-      max-width: 1040px;
+      max-width: 860px;
       margin: 0 auto;
       padding: 14px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 12px;
       flex-wrap: wrap;
     }
 
@@ -64,16 +63,15 @@
       align-items: center;
       gap: 10px;
       font-weight: 600;
-      font-size: 0.98rem;
+      font-size: 0.96rem;
       letter-spacing: -0.01em;
     }
 
     .brand-dot {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--accent);
-      box-shadow: 0 0 8px rgba(167, 139, 250, 0.6);
     }
 
     .brand-sub {
@@ -84,47 +82,53 @@
     .header-actions {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
 
-    .btn-subtle {
-      background: var(--surface);
+    .btn-ghost {
+      background: transparent;
       border: 1px solid var(--border);
-      color: var(--text);
+      color: var(--muted);
       border-radius: 6px;
       padding: 6px 11px;
-      font-size: 0.8125rem;
+      font-size: 0.8rem;
+      font-family: inherit;
       cursor: pointer;
       text-decoration: none;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      transition: border-color 0.15s ease, background 0.15s ease;
+      gap: 5px;
+      transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
     }
 
-    .btn-subtle:hover {
-      background: var(--surface-hover);
-      border-color: var(--accent);
+    .btn-ghost:hover:not(:disabled) {
+      color: var(--text);
+      border-color: var(--border-strong);
+      background: var(--surface);
     }
 
-    /* Main Layout */
+    .btn-ghost:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Centered 3-Step Container */
     main {
-      max-width: 1040px;
+      max-width: 860px;
       margin: 0 auto;
-      padding: 28px 20px 56px;
+      padding: 28px 20px 64px;
       display: flex;
       flex-direction: column;
-      gap: 24px;
+      gap: 20px;
     }
 
     /* Alerts */
     .alert {
       border-radius: 8px;
-      padding: 13px 16px;
-      font-size: 0.86rem;
+      padding: 12px 16px;
+      font-size: 0.85rem;
       line-height: 1.5;
       border: 1px solid var(--border);
-      background: var(--surface);
       display: none;
     }
 
@@ -133,61 +137,81 @@
     }
 
     .alert-warn {
-      border-color: rgba(250, 204, 21, 0.45);
+      border-color: rgba(250, 204, 21, 0.4);
       color: #fef08a;
       background: rgba(250, 204, 21, 0.06);
     }
 
     .alert-err {
-      border-color: rgba(248, 113, 113, 0.45);
+      border-color: rgba(248, 113, 113, 0.4);
       color: #fecaca;
       background: rgba(248, 113, 113, 0.07);
     }
 
-    /* Step Section */
-    .section-head {
+    /* Step Card */
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .step-head {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 12px;
     }
 
-    .section-title {
+    .step-title {
       margin: 0;
-      font-size: 0.82rem;
+      font-size: 0.92rem;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .step-num {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .step-hint {
+      font-size: 0.79rem;
       color: var(--muted);
     }
 
-    .section-hint {
-      font-size: 0.8rem;
-      color: var(--muted);
-    }
-
-    /* Meshtastic-Style Board Card Grid */
+    /* Step 1: Board Cards */
     .board-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 620px) {
+      .board-grid {
+        grid-template-columns: 1fr;
+      }
     }
 
     .board-card {
-      position: relative;
-      background: var(--surface);
+      background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px;
+      border-radius: 8px;
+      padding: 14px 16px;
       cursor: pointer;
       text-align: left;
       color: inherit;
       font: inherit;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+      gap: 11px;
+      transition: border-color 0.15s ease, background 0.15s ease;
     }
 
     .board-card:hover {
@@ -202,135 +226,91 @@
     }
 
     .board-card.unavailable {
-      opacity: 0.65;
+      opacity: 0.55;
     }
 
     .board-art {
-      height: 104px;
-      border-radius: 7px;
-      background: var(--bg);
-      border: 1px solid var(--border);
+      height: 76px;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 10px;
     }
 
     .board-art svg {
       max-width: 100%;
-      max-height: 84px;
+      max-height: 72px;
       display: block;
     }
 
-    .board-head {
+    .board-meta {
       display: flex;
-      align-items: flex-start;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .board-name-row {
+      display: flex;
+      align-items: center;
       justify-content: space-between;
       gap: 8px;
     }
 
     .board-name {
-      font-size: 0.96rem;
+      font-size: 0.94rem;
       font-weight: 600;
       color: var(--text);
-      line-height: 1.3;
     }
 
-    .board-check {
-      width: 16px;
-      height: 16px;
+    .board-radio {
+      width: 15px;
+      height: 15px;
       border-radius: 50%;
       border: 1.5px solid var(--border-strong);
       flex-shrink: 0;
-      margin-top: 2px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
     }
 
-    .board-card.selected .board-check {
+    .board-card.selected .board-radio {
       border-color: var(--accent);
       background: var(--accent);
     }
 
-    .board-card.selected .board-check::after {
+    .board-card.selected .board-radio::after {
       content: "";
-      width: 6px;
-      height: 6px;
+      width: 5px;
+      height: 5px;
       border-radius: 50%;
       background: var(--bg);
     }
 
-    .board-tags {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .tag {
-      font-size: 0.72rem;
-      color: var(--muted);
-      border: 1px solid var(--border-strong);
-      border-radius: 4px;
-      padding: 2px 7px;
-      letter-spacing: 0.02em;
-    }
-
-    .tag-chip {
-      color: var(--accent);
-      border-color: rgba(167, 139, 250, 0.4);
-    }
-
-    .board-features {
-      font-size: 0.81rem;
+    .board-spec {
+      font-size: 0.79rem;
       color: var(--muted);
     }
 
-    .board-status {
+    .board-avail {
       font-size: 0.76rem;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
       color: var(--muted);
     }
 
-    .status-ok { color: var(--green); }
-    .status-missing { color: var(--red); }
+    .c-green { color: var(--green); }
+    .c-yellow { color: var(--yellow); }
+    .c-red { color: var(--red); }
 
-    /* Firmware & Flash Panel */
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-    }
-
-    .release-row {
+    /* Step 2: Firmware Selection */
+    .fw-row {
       display: grid;
-      grid-template-columns: minmax(220px, 340px) 1fr;
-      gap: 16px;
-      align-items: end;
+      grid-template-columns: minmax(220px, 320px) 1fr;
+      gap: 14px 18px;
+      align-items: center;
     }
 
-    @media (max-width: 680px) {
-      .release-row {
+    @media (max-width: 640px) {
+      .fw-row {
         grid-template-columns: 1fr;
       }
-    }
-
-    .field-label {
-      display: block;
-      font-size: 0.76rem;
-      color: var(--muted);
-      margin-bottom: 6px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
     }
 
     .select {
@@ -340,7 +320,7 @@
       color: var(--text);
       border-radius: 6px;
       padding: 9px 12px;
-      font-size: 0.88rem;
+      font-size: 0.87rem;
       font-family: inherit;
       outline: none;
       cursor: pointer;
@@ -350,38 +330,47 @@
       border-color: var(--accent);
     }
 
-    .release-meta {
+    .select:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .fw-info {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 8px 16px;
+      gap: 6px 14px;
       font-size: 0.82rem;
       color: var(--muted);
-      padding-bottom: 8px;
     }
 
-    .release-meta a {
+    .fw-info strong {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .fw-info a {
       color: var(--accent);
       text-decoration: none;
     }
 
-    .release-meta a:hover {
+    .fw-info a:hover {
       text-decoration: underline;
     }
 
-    details.release-notes {
+    details.collapsible {
       border-top: 1px solid var(--border);
       padding-top: 12px;
     }
 
-    details.release-notes summary {
+    details.collapsible summary {
       cursor: pointer;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       color: var(--muted);
       user-select: none;
     }
 
-    details.release-notes summary:hover {
+    details.collapsible summary:hover {
       color: var(--text);
     }
 
@@ -391,65 +380,25 @@
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 6px;
-      font-size: 0.81rem;
+      font-size: 0.8rem;
       line-height: 1.55;
       color: var(--text);
       white-space: pre-wrap;
       word-break: break-word;
-      max-height: 240px;
+      max-height: 220px;
       overflow-y: auto;
       font-family: inherit;
     }
 
-    /* Flash Action Bar */
-    .flash-bar {
-      border-top: 1px solid var(--border);
-      padding-top: 18px;
+    /* Step 3: Flash Controls & Progress */
+    .flash-controls {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
-      gap: 16px;
+      gap: 12px 16px;
     }
 
-    .flash-summary {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-width: 0;
-    }
-
-    .flash-summary-title {
-      font-size: 0.92rem;
-      font-weight: 600;
-      color: var(--text);
-    }
-
-    .flash-summary-sub {
-      font-size: 0.8rem;
-      color: var(--muted);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .flash-summary-sub a {
-      color: var(--accent);
-      text-decoration: none;
-    }
-
-    .flash-summary-sub a:hover {
-      text-decoration: underline;
-    }
-
-    .flash-cta {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .btn-flash {
+    .btn-primary {
       appearance: none;
       border: none;
       border-radius: 8px;
@@ -466,49 +415,143 @@
       transition: background 0.15s ease, opacity 0.15s ease;
     }
 
-    .btn-flash:hover:not(:disabled) {
+    .btn-primary:hover:not(:disabled) {
       background: var(--accent-hover);
     }
 
-    .btn-flash:disabled {
+    .btn-primary:disabled {
       opacity: 0.4;
       cursor: not-allowed;
     }
 
-    esp-web-install-button[hidden] {
-      display: none;
-    }
-
-    .usb-steps {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 10px;
-      font-size: 0.79rem;
-      color: var(--muted);
-      border-top: 1px solid var(--border);
-      padding-top: 14px;
-    }
-
-    .usb-step {
-      display: flex;
+    .baud-wrap {
+      display: inline-flex;
+      align-items: center;
       gap: 8px;
-      align-items: flex-start;
+      font-size: 0.8rem;
+      color: var(--muted);
     }
 
-    .usb-step-num {
-      color: var(--accent);
+    .select-compact {
+      width: auto;
+      padding: 8px 10px;
+      font-size: 0.82rem;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-label input {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+
+    .checkbox-label:hover {
+      color: var(--text);
+    }
+
+    /* Progress & Status Area */
+    .progress-box {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding: 14px 16px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .progress-box.visible {
+      display: flex;
+    }
+
+    .progress-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.84rem;
+    }
+
+    .progress-status {
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .progress-pct {
       font-weight: 600;
-      flex-shrink: 0;
+      color: var(--accent);
     }
 
-    .loading-state {
-      padding: 28px 16px;
+    .progress-track {
+      width: 100%;
+      height: 7px;
+      background: #231b3d;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width 0.12s linear, background-color 0.2s ease;
+    }
+
+    .progress-fill.done {
+      background: var(--green);
+    }
+
+    .progress-fill.error {
+      background: var(--red);
+    }
+
+    .progress-detail {
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .progress-detail.error {
+      color: #fecaca;
+    }
+
+    .progress-detail.done {
+      color: var(--green);
+    }
+
+    /* Serial Console */
+    .console-body {
+      margin: 10px 0 0;
+      padding: 12px 14px;
+      background: #080612;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.75rem;
+      line-height: 1.5;
+      color: #c4b5fd;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .loading-inline {
+      padding: 20px;
       text-align: center;
       color: var(--muted);
-      font-size: 0.86rem;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
+      font-size: 0.84rem;
+      grid-column: 1 / -1;
     }
   </style>
 </head>
@@ -521,445 +564,617 @@
         <span class="brand-sub">/ Observer Web-Flasher</span>
       </div>
       <div class="header-actions">
-        <a id="repo-link" class="btn-subtle" href="#" target="_blank" rel="noopener" style="display:none">GitHub Releases ↗</a>
-        <button id="btn-refresh" type="button" class="btn-subtle">Aktualisieren</button>
+        <a id="repo-link" class="btn-ghost" href="#" target="_blank" rel="noopener" style="display:none">GitHub ↗</a>
+        <button id="btn-refresh" type="button" class="btn-ghost">Aktualisieren</button>
       </div>
     </div>
   </header>
 
   <main>
     <div id="browser-warning" class="alert alert-warn" role="alert">
-      <strong>Web Serial wird von diesem Browser nicht unterstützt.</strong>
+      <strong>Web Serial nicht verfügbar.</strong>
       Zum Flashen über USB verwende bitte <strong>Google Chrome</strong> oder <strong>Microsoft Edge</strong> (Desktop) über HTTPS oder <code>localhost</code>.
     </div>
 
     <div id="error-banner" class="alert alert-err" role="alert"></div>
 
-    <section>
-      <div class="section-head">
-        <h2 class="section-title">1. Hardware-Board wählen</h2>
-        <span class="section-hint" id="board-count"></span>
+    <!-- Step 1: Device -->
+    <section class="step-card">
+      <div class="step-head">
+        <h2 class="step-title"><span class="step-num">1.</span> Gerät wählen</h2>
+        <span class="step-hint" id="board-hint"></span>
       </div>
       <div id="board-grid" class="board-grid">
-        <div class="loading-state" style="grid-column:1/-1">Lade verfügbare Boards &amp; Releases…</div>
+        <div class="loading-inline">Lade unterstützte Boards…</div>
       </div>
     </section>
 
-    <section>
-      <div class="section-head">
-        <h2 class="section-title">2. Firmware-Version &amp; Flashen</h2>
+    <!-- Step 2: Firmware -->
+    <section class="step-card">
+      <div class="step-head">
+        <h2 class="step-title"><span class="step-num">2.</span> Firmware wählen</h2>
+        <span class="step-hint num" id="fw-date-hint"></span>
       </div>
-      <div class="panel">
-        <div class="release-row">
-          <div>
-            <label for="release-select" class="field-label">GitHub Release</label>
-            <select id="release-select" class="select num" disabled>
-              <option value="">Lade Releases…</option>
-            </select>
-          </div>
-          <div id="release-meta" class="release-meta num"></div>
-        </div>
-
-        <details id="release-notes-wrap" class="release-notes" style="display:none">
-          <summary>Release Notes anzeigen</summary>
-          <pre id="release-notes-body" class="notes-body"></pre>
-        </details>
-
-        <div class="flash-bar">
-          <div class="flash-summary">
-            <div id="flash-title" class="flash-summary-title">Kein Board ausgewählt</div>
-            <div id="flash-sub" class="flash-summary-sub num">Wähle oben ein Board und eine Firmware-Version.</div>
-          </div>
-
-          <div class="flash-cta">
-            <button id="btn-flash-disabled" type="button" class="btn-flash" disabled>
-              Firmware flashen
-            </button>
-            <esp-web-install-button id="esp-install-btn" hidden>
-              <button slot="activate" type="button" class="btn-flash">
-                Firmware flashen
-              </button>
-              <span slot="unsupported"></span>
-            </esp-web-install-button>
-          </div>
-        </div>
-
-        <div class="usb-steps num">
-          <div class="usb-step">
-            <span class="usb-step-num">1.</span>
-            <span>Board per USB-Datenkabel mit dem Computer verbinden.</span>
-          </div>
-          <div class="usb-step">
-            <span class="usb-step-num">2.</span>
-            <span>Falls der Port nicht erscheint: BOOT-Taste halten, kurz RESET drücken, BOOT loslassen.</span>
-          </div>
-          <div class="usb-step">
-            <span class="usb-step-num">3.</span>
-            <span>„Firmware flashen“ klicken und den seriellen Port im Browser auswählen.</span>
-          </div>
-        </div>
+      <div class="fw-row">
+        <select id="release-select" class="select num" disabled>
+          <option value="">Lade Releases…</option>
+        </select>
+        <div id="fw-info" class="fw-info num"></div>
       </div>
+      <details id="release-notes-wrap" class="collapsible" style="display:none">
+        <summary>Release Notes anzeigen</summary>
+        <pre id="release-notes-body" class="notes-body"></pre>
+      </details>
+    </section>
+
+    <!-- Step 3: Flash -->
+    <section class="step-card">
+      <div class="step-head">
+        <h2 class="step-title"><span class="step-num">3.</span> Flashen</h2>
+        <span class="step-hint">Offset 0x0 · zlib-komprimiert</span>
+      </div>
+
+      <div class="flash-controls">
+        <button id="btn-flash" type="button" class="btn-primary" disabled>
+          Firmware flashen
+        </button>
+
+        <label class="baud-wrap">
+          <span>Baudrate</span>
+          <select id="baud-select" class="select select-compact num">
+            <option value="115200">115200 (Sicher / XIAO)</option>
+            <option value="460800" selected>460800 (Standard)</option>
+            <option value="921600">921600 (Schnell)</option>
+          </select>
+        </label>
+
+        <label class="checkbox-label">
+          <input id="chk-erase" type="checkbox" />
+          <span>Flash vorher löschen (Full Erase)</span>
+        </label>
+      </div>
+
+      <div id="progress-box" class="progress-box">
+        <div class="progress-head">
+          <span id="progress-status" class="progress-status">Bereit</span>
+          <span id="progress-pct" class="progress-pct num">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+        <div id="progress-detail" class="progress-detail num"></div>
+      </div>
+
+      <details id="console-wrap" class="collapsible">
+        <summary>Serial-Konsole (esptool-js Log)</summary>
+        <pre id="console-body" class="console-body mono">Noch keine Ausgabe.</pre>
+      </details>
     </section>
   </main>
 
-  <script>
-    (function () {
-      'use strict';
+  <script type="module">
+    import { ESPLoader, Transport } from 'https://unpkg.com/esptool-js@0.4.5/bundle.js';
 
-      const state = {
-        repo: '',
-        boards: [],
-        releases: [],
-        selectedBoardId: null,
-        selectedTag: null,
-        webSerialSupported: Boolean('serial' in navigator && window.isSecureContext),
-      };
+    const state = {
+      repo: '',
+      boards: [],
+      releases: [],
+      selectedBoardId: null,
+      selectedTag: null,
+      flashing: false,
+      webSerialSupported: 'serial' in navigator,
+    };
 
-      const elBrowserWarning = document.getElementById('browser-warning');
-      const elErrorBanner = document.getElementById('error-banner');
-      const elRepoLink = document.getElementById('repo-link');
-      const elBtnRefresh = document.getElementById('btn-refresh');
-      const elBoardGrid = document.getElementById('board-grid');
-      const elBoardCount = document.getElementById('board-count');
-      const elReleaseSelect = document.getElementById('release-select');
-      const elReleaseMeta = document.getElementById('release-meta');
-      const elNotesWrap = document.getElementById('release-notes-wrap');
-      const elNotesBody = document.getElementById('release-notes-body');
-      const elFlashTitle = document.getElementById('flash-title');
-      const elFlashSub = document.getElementById('flash-sub');
-      const elBtnDisabled = document.getElementById('btn-flash-disabled');
-      const elEspBtn = document.getElementById('esp-install-btn');
+    const elBrowserWarning = document.getElementById('browser-warning');
+    const elErrorBanner = document.getElementById('error-banner');
+    const elRepoLink = document.getElementById('repo-link');
+    const elBtnRefresh = document.getElementById('btn-refresh');
+    const elBoardGrid = document.getElementById('board-grid');
+    const elBoardHint = document.getElementById('board-hint');
+    const elReleaseSelect = document.getElementById('release-select');
+    const elFwDateHint = document.getElementById('fw-date-hint');
+    const elFwInfo = document.getElementById('fw-info');
+    const elNotesWrap = document.getElementById('release-notes-wrap');
+    const elNotesBody = document.getElementById('release-notes-body');
+    const elBtnFlash = document.getElementById('btn-flash');
+    const elBaudSelect = document.getElementById('baud-select');
+    const elChkErase = document.getElementById('chk-erase');
+    const elProgressBox = document.getElementById('progress-box');
+    const elProgressStatus = document.getElementById('progress-status');
+    const elProgressPct = document.getElementById('progress-pct');
+    const elProgressFill = document.getElementById('progress-fill');
+    const elProgressDetail = document.getElementById('progress-detail');
+    const elConsoleWrap = document.getElementById('console-wrap');
+    const elConsoleBody = document.getElementById('console-body');
 
-      if (!state.webSerialSupported) {
-        elBrowserWarning.classList.add('visible');
+    if (!state.webSerialSupported) {
+      elBrowserWarning.classList.add('visible');
+    }
+
+    function escHtml(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+      if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+      return Math.round(bytes / 1024) + ' KB';
+    }
+
+    function formatDate(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return String(iso);
+      return d.toLocaleDateString('de-AT', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+    }
+
+    function uint8ToBinaryString(bytes) {
+      const chunkSize = 0x8000;
+      const chunks = [];
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
       }
+      return chunks.join('');
+    }
 
-      function escHtml(str) {
-        return String(str == null ? '' : str)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
+    function clearLog() {
+      elConsoleBody.textContent = '';
+    }
+
+    function appendLog(text) {
+      if (elConsoleBody.textContent === 'Noch keine Ausgabe.') {
+        elConsoleBody.textContent = '';
       }
+      elConsoleBody.textContent += text;
+      elConsoleBody.scrollTop = elConsoleBody.scrollHeight;
+    }
 
-      function formatBytes(bytes) {
-        if (!Number.isFinite(bytes) || bytes <= 0) return '—';
-        if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
-        return Math.round(bytes / 1024) + ' KB';
+    function setProgress(statusText, pct, detailText = '', mode = '') {
+      elProgressBox.classList.add('visible');
+      elProgressStatus.textContent = statusText;
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      elProgressPct.textContent = `${clamped}%`;
+      elProgressFill.style.width = `${clamped}%`;
+      elProgressFill.classList.toggle('done', mode === 'done');
+      elProgressFill.classList.toggle('error', mode === 'error');
+      elProgressDetail.textContent = detailText;
+      elProgressDetail.classList.toggle('done', mode === 'done');
+      elProgressDetail.classList.toggle('error', mode === 'error');
+    }
+
+    function showError(msg) {
+      if (!msg) {
+        elErrorBanner.classList.remove('visible');
+        elErrorBanner.textContent = '';
+        return;
       }
+      elErrorBanner.textContent = msg;
+      elErrorBanner.classList.add('visible');
+    }
 
-      function formatDate(iso) {
-        if (!iso) return '—';
-        const d = new Date(iso);
-        if (Number.isNaN(d.getTime())) return String(iso);
-        return d.toLocaleDateString('de-AT', {
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-        });
-      }
-
-      function boardSvg(boardId) {
-        if (boardId === 'heltec_v3') {
-          return `
-            <svg viewBox="0 0 200 84" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <!-- PCB Body -->
-              <rect x="20" y="10" width="160" height="64" rx="5" fill="#17122e" stroke="#4c3d7a" stroke-width="1.5"/>
-              <!-- Pin Headers Top & Bottom -->
-              <g fill="#6d5c9e">
-                <rect x="34" y="13" width="4" height="4" rx="1"/><rect x="44" y="13" width="4" height="4" rx="1"/>
-                <rect x="54" y="13" width="4" height="4" rx="1"/><rect x="64" y="13" width="4" height="4" rx="1"/>
-                <rect x="74" y="13" width="4" height="4" rx="1"/><rect x="84" y="13" width="4" height="4" rx="1"/>
-                <rect x="94" y="13" width="4" height="4" rx="1"/><rect x="104" y="13" width="4" height="4" rx="1"/>
-                <rect x="114" y="13" width="4" height="4" rx="1"/><rect x="124" y="13" width="4" height="4" rx="1"/>
-                <rect x="134" y="13" width="4" height="4" rx="1"/><rect x="144" y="13" width="4" height="4" rx="1"/>
-                <rect x="154" y="13" width="4" height="4" rx="1"/>
-                <rect x="34" y="67" width="4" height="4" rx="1"/><rect x="44" y="67" width="4" height="4" rx="1"/>
-                <rect x="54" y="67" width="4" height="4" rx="1"/><rect x="64" y="67" width="4" height="4" rx="1"/>
-                <rect x="74" y="67" width="4" height="4" rx="1"/><rect x="84" y="67" width="4" height="4" rx="1"/>
-                <rect x="94" y="67" width="4" height="4" rx="1"/><rect x="104" y="67" width="4" height="4" rx="1"/>
-                <rect x="114" y="67" width="4" height="4" rx="1"/><rect x="124" y="67" width="4" height="4" rx="1"/>
-                <rect x="134" y="67" width="4" height="4" rx="1"/><rect x="144" y="67" width="4" height="4" rx="1"/>
-                <rect x="154" y="67" width="4" height="4" rx="1"/>
-              </g>
-              <!-- USB-C Port -->
-              <rect x="12" y="32" width="12" height="20" rx="2" fill="#2c224c" stroke="#a78bfa" stroke-width="1.2"/>
-              <!-- OLED Display -->
-              <rect x="40" y="23" width="76" height="38" rx="3" fill="#0b0818" stroke="#a78bfa" stroke-width="1.3"/>
-              <line x1="48" y1="34" x2="94" y2="34" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="48" y1="43" x2="82" y2="43" stroke="#6d5c9e" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="48" y1="51" x2="104" y2="51" stroke="#4c3d7a" stroke-width="1.5" stroke-linecap="round"/>
-              <!-- LoRa / ESP32 Shield -->
-              <rect x="126" y="25" width="38" height="34" rx="3" fill="#221a45" stroke="#5b4a8f" stroke-width="1.2"/>
-              <!-- Antenna Connector -->
-              <circle cx="176" cy="42" r="5" fill="#2c224c" stroke="#a78bfa" stroke-width="1.2"/>
-              <circle cx="176" cy="42" r="1.8" fill="#a78bfa"/>
-              <!-- Status LED -->
-              <circle cx="31" cy="30" r="2.5" fill="#4ade80"/>
-            </svg>
-          `;
-        }
-
-        if (boardId === 'xiao_esp32s3') {
-          return `
-            <svg viewBox="0 0 180 84" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <!-- Compact XIAO PCB -->
-              <rect x="46" y="10" width="88" height="64" rx="6" fill="#17122e" stroke="#4c3d7a" stroke-width="1.5"/>
-              <!-- Castellated Pins (7 top, 7 bottom) -->
-              <g fill="#a78bfa" fill-opacity="0.7">
-                <rect x="58" y="8" width="5" height="6" rx="1"/><rect x="68" y="8" width="5" height="6" rx="1"/>
-                <rect x="78" y="8" width="5" height="6" rx="1"/><rect x="88" y="8" width="5" height="6" rx="1"/>
-                <rect x="98" y="8" width="5" height="6" rx="1"/><rect x="108" y="8" width="5" height="6" rx="1"/>
-                <rect x="118" y="8" width="5" height="6" rx="1"/>
-                <rect x="58" y="70" width="5" height="6" rx="1"/><rect x="68" y="70" width="5" height="6" rx="1"/>
-                <rect x="78" y="70" width="5" height="6" rx="1"/><rect x="88" y="70" width="5" height="6" rx="1"/>
-                <rect x="98" y="70" width="5" height="6" rx="1"/><rect x="108" y="70" width="5" height="6" rx="1"/>
-                <rect x="118" y="70" width="5" height="6" rx="1"/>
-              </g>
-              <!-- USB-C Port -->
-              <rect x="38" y="30" width="14" height="24" rx="2.5" fill="#2c224c" stroke="#a78bfa" stroke-width="1.3"/>
-              <!-- ESP32-S3 Metal Can -->
-              <rect x="68" y="23" width="44" height="38" rx="3" fill="#221a45" stroke="#a78bfa" stroke-width="1.3"/>
-              <text x="90" y="45" text-anchor="middle" fill="#a78bfa" font-size="8" font-family="monospace">S3</text>
-              <!-- u.FL Antenna Pad -->
-              <circle cx="124" cy="42" r="4.5" fill="#2c224c" stroke="#a78bfa" stroke-width="1.2"/>
-              <circle cx="124" cy="42" r="1.6" fill="#a78bfa"/>
-              <!-- Status LED -->
-              <circle cx="59" cy="26" r="2.5" fill="#4ade80"/>
-            </svg>
-          `;
-        }
-
-        // Generic ESP32 fallback SVG
+    function boardSvg(boardId) {
+      if (boardId === 'heltec_v3') {
         return `
-          <svg viewBox="0 0 180 84" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <rect x="30" y="12" width="120" height="60" rx="5" fill="#17122e" stroke="#4c3d7a" stroke-width="1.5"/>
-            <rect x="22" y="32" width="12" height="20" rx="2" fill="#2c224c" stroke="#a78bfa" stroke-width="1.2"/>
-            <rect x="64" y="24" width="52" height="36" rx="3" fill="#221a45" stroke="#a78bfa" stroke-width="1.3"/>
-            <circle cx="44" cy="28" r="2.5" fill="#4ade80"/>
+          <svg viewBox="0 0 200 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="20" y="6" width="160" height="60" rx="5" fill="#141029" stroke="#453770" stroke-width="1.4"/>
+            <rect x="12" y="26" width="12" height="20" rx="2" fill="#261d45" stroke="#a78bfa" stroke-width="1.2"/>
+            <rect x="38" y="18" width="76" height="36" rx="3" fill="#0b0818" stroke="#a78bfa" stroke-width="1.3"/>
+            <line x1="46" y1="29" x2="92" y2="29" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="46" y1="38" x2="80" y2="38" stroke="#6d5c9e" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="46" y1="45" x2="100" y2="45" stroke="#453770" stroke-width="1.5" stroke-linecap="round"/>
+            <rect x="124" y="20" width="38" height="32" rx="3" fill="#1e173b" stroke="#5b4a8f" stroke-width="1.2"/>
+            <circle cx="174" cy="36" r="4.5" fill="#261d45" stroke="#a78bfa" stroke-width="1.2"/>
+            <circle cx="174" cy="36" r="1.6" fill="#a78bfa"/>
+            <circle cx="30" cy="24" r="2.2" fill="#4ade80"/>
           </svg>
         `;
       }
 
-      function getSelectedRelease() {
-        return state.releases.find((r) => r.tag === state.selectedTag) || null;
+      if (boardId === 'xiao_esp32s3') {
+        return `
+          <svg viewBox="0 0 180 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="46" y="8" width="88" height="56" rx="6" fill="#141029" stroke="#453770" stroke-width="1.4"/>
+            <g fill="#a78bfa" fill-opacity="0.65">
+              <rect x="58" y="6" width="5" height="5" rx="1"/><rect x="68" y="6" width="5" height="5" rx="1"/>
+              <rect x="78" y="6" width="5" height="5" rx="1"/><rect x="88" y="6" width="5" height="5" rx="1"/>
+              <rect x="98" y="6" width="5" height="5" rx="1"/><rect x="108" y="6" width="5" height="5" rx="1"/>
+              <rect x="118" y="6" width="5" height="5" rx="1"/>
+              <rect x="58" y="61" width="5" height="5" rx="1"/><rect x="68" y="61" width="5" height="5" rx="1"/>
+              <rect x="78" y="61" width="5" height="5" rx="1"/><rect x="88" y="61" width="5" height="5" rx="1"/>
+              <rect x="98" y="61" width="5" height="5" rx="1"/><rect x="108" y="61" width="5" height="5" rx="1"/>
+              <rect x="118" y="61" width="5" height="5" rx="1"/>
+            </g>
+            <rect x="38" y="25" width="14" height="22" rx="2.5" fill="#261d45" stroke="#a78bfa" stroke-width="1.2"/>
+            <rect x="68" y="19" width="44" height="34" rx="3" fill="#1e173b" stroke="#a78bfa" stroke-width="1.3"/>
+            <text x="90" y="39" text-anchor="middle" fill="#a78bfa" font-size="8" font-family="monospace">ESP32-S3</text>
+            <circle cx="123" cy="36" r="4" fill="#261d45" stroke="#a78bfa" stroke-width="1.2"/>
+            <circle cx="123" cy="36" r="1.4" fill="#a78bfa"/>
+            <circle cx="59" cy="22" r="2.2" fill="#4ade80"/>
+          </svg>
+        `;
       }
 
-      function getSelectedBoard() {
-        return state.boards.find((b) => b.id === state.selectedBoardId) || null;
+      return `
+        <svg viewBox="0 0 180 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="30" y="10" width="120" height="52" rx="5" fill="#141029" stroke="#453770" stroke-width="1.4"/>
+          <rect x="22" y="26" width="12" height="20" rx="2" fill="#261d45" stroke="#a78bfa" stroke-width="1.2"/>
+          <rect x="64" y="20" width="52" height="32" rx="3" fill="#1e173b" stroke="#a78bfa" stroke-width="1.3"/>
+          <circle cx="44" cy="24" r="2.2" fill="#4ade80"/>
+        </svg>
+      `;
+    }
+
+    function getSelectedRelease() {
+      return state.releases.find((r) => r.tag === state.selectedTag) || null;
+    }
+
+    function getSelectedBoard() {
+      return state.boards.find((b) => b.id === state.selectedBoardId) || null;
+    }
+
+    function getSelectedAsset() {
+      const board = getSelectedBoard();
+      const rel = getSelectedRelease();
+      return board && rel && rel.assets ? rel.assets[board.id] || null : null;
+    }
+
+    function renderBoards() {
+      elBoardHint.textContent = state.boards.length ? `${state.boards.length} Boards` : '';
+
+      if (state.boards.length === 0) {
+        elBoardGrid.innerHTML = '<div class="loading-inline">Keine Boards konfiguriert.</div>';
+        return;
       }
 
-      function showError(msg) {
-        if (!msg) {
-          elErrorBanner.classList.remove('visible');
-          elErrorBanner.textContent = '';
-          return;
-        }
-        elErrorBanner.textContent = msg;
-        elErrorBanner.classList.add('visible');
-      }
+      const rel = getSelectedRelease();
 
-      function renderBoards() {
-        elBoardCount.textContent = state.boards.length
-          ? `${state.boards.length} unterstützte Boards`
-          : '';
+      elBoardGrid.innerHTML = state.boards
+        .map((board) => {
+          const isSelected = board.id === state.selectedBoardId;
+          const asset = rel && rel.assets ? rel.assets[board.id] : null;
+          const availHtml = rel
+            ? asset
+              ? `<span class="c-green">Build verfügbar</span> · <span class="num">${escHtml(formatBytes(asset.size))}</span>`
+              : `<span class="c-red">Kein Build in ${escHtml(rel.tag)}</span>`
+            : 'Kein Release geladen';
 
-        if (state.boards.length === 0) {
-          elBoardGrid.innerHTML =
-            '<div class="loading-state" style="grid-column:1/-1">Keine Boards konfiguriert.</div>';
-          return;
-        }
-
-        const rel = getSelectedRelease();
-
-        elBoardGrid.innerHTML = state.boards
-          .map((board) => {
-            const isSelected = board.id === state.selectedBoardId;
-            const asset = rel && rel.assets ? rel.assets[board.id] : null;
-            const hasAsset = Boolean(asset);
-            const statusText = rel
-              ? hasAsset
-                ? `<span class="status-ok">Bereit</span><span class="num">${escHtml(formatBytes(asset.size))}</span>`
-                : `<span class="status-missing">Kein Build in ${escHtml(rel.tag)}</span>`
-              : `<span>Kein Release geladen</span>`;
-
-            return `
-              <button
-                type="button"
-                class="board-card ${isSelected ? 'selected' : ''} ${rel && !hasAsset ? 'unavailable' : ''}"
-                data-board-id="${escHtml(board.id)}"
-                aria-pressed="${isSelected ? 'true' : 'false'}"
-              >
-                <div class="board-art">${boardSvg(board.id)}</div>
-                <div class="board-head">
-                  <div class="board-name">${escHtml(board.name)}</div>
-                  <span class="board-check" aria-hidden="true"></span>
+          return `
+            <button
+              type="button"
+              class="board-card ${isSelected ? 'selected' : ''} ${rel && !asset ? 'unavailable' : ''}"
+              data-board-id="${escHtml(board.id)}"
+              aria-pressed="${isSelected ? 'true' : 'false'}"
+              ${state.flashing ? 'disabled' : ''}
+            >
+              <div class="board-art">${boardSvg(board.id)}</div>
+              <div class="board-meta">
+                <div class="board-name-row">
+                  <span class="board-name">${escHtml(board.name)}</span>
+                  <span class="board-radio" aria-hidden="true"></span>
                 </div>
-                <div class="board-tags">
-                  <span class="tag tag-chip">${escHtml(board.chip)}</span>
-                  <span class="tag">${escHtml(board.manufacturer)}</span>
-                </div>
-                <div class="board-features">${escHtml(board.features)}</div>
-                <div class="board-status">${statusText}</div>
-              </button>
-            `;
-          })
-          .join('');
-
-        elBoardGrid.querySelectorAll('.board-card[data-board-id]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            state.selectedBoardId = btn.getAttribute('data-board-id');
-            renderBoards();
-            renderFlashArea();
-          });
-        });
-      }
-
-      function renderReleaseSelect() {
-        if (state.releases.length === 0) {
-          elReleaseSelect.innerHTML = '<option value="">Keine Releases verfügbar</option>';
-          elReleaseSelect.disabled = true;
-          elReleaseMeta.innerHTML = '';
-          elNotesWrap.style.display = 'none';
-          return;
-        }
-
-        elReleaseSelect.disabled = false;
-        elReleaseSelect.innerHTML = state.releases
-          .map((rel) => {
-            const suffix = rel.prerelease ? ' (Pre-Release)' : '';
-            return `<option value="${escHtml(rel.tag)}" ${
-              rel.tag === state.selectedTag ? 'selected' : ''
-            }>${escHtml(rel.tag)}${suffix}</option>`;
-          })
-          .join('');
-
-        renderReleaseMeta();
-      }
-
-      function renderReleaseMeta() {
-        const rel = getSelectedRelease();
-        if (!rel) {
-          elReleaseMeta.innerHTML = '';
-          elNotesWrap.style.display = 'none';
-          return;
-        }
-
-        const parts = [];
-        if (rel.published_at) {
-          parts.push(`<span>Veröffentlicht: <strong style="color:#ede9fe">${escHtml(formatDate(rel.published_at))}</strong></span>`);
-        }
-        if (rel.html_url) {
-          parts.push(`<a href="${escHtml(rel.html_url)}" target="_blank" rel="noopener">Release auf GitHub ↗</a>`);
-        }
-        elReleaseMeta.innerHTML = parts.join('');
-
-        const body = (rel.body || '').trim();
-        if (body) {
-          elNotesBody.textContent = body;
-          elNotesWrap.style.display = '';
-        } else {
-          elNotesWrap.style.display = 'none';
-        }
-      }
-
-      function renderFlashArea() {
-        const board = getSelectedBoard();
-        const rel = getSelectedRelease();
-        const asset = board && rel && rel.assets ? rel.assets[board.id] : null;
-
-        if (!board) {
-          elFlashTitle.textContent = 'Kein Board ausgewählt';
-          elFlashSub.textContent = 'Wähle oben ein Board aus.';
-        } else if (!rel) {
-          elFlashTitle.textContent = board.name;
-          elFlashSub.textContent = 'Kein GitHub-Release verfügbar.';
-        } else if (!asset) {
-          elFlashTitle.textContent = `${board.name} · ${rel.tag}`;
-          elFlashSub.innerHTML = `<span class="status-missing">Für dieses Board existiert kein .bin-Asset im Release ${escHtml(rel.tag)}.</span>`;
-        } else {
-          elFlashTitle.textContent = `${board.name} · ${rel.tag}`;
-          elFlashSub.innerHTML = `
-            <span class="mono">${escHtml(asset.name)}</span>
-            <span>·</span>
-            <span>${escHtml(formatBytes(asset.size))}</span>
-            <span>·</span>
-            <a href="${escHtml(asset.download_path)}" download>.bin herunterladen</a>
+                <div class="board-spec">${escHtml(board.chip)} · ${escHtml(board.features)}</div>
+                <div class="board-avail">${availHtml}</div>
+              </div>
+            </button>
           `;
-        }
+        })
+        .join('');
 
-        const canFlash = Boolean(state.webSerialSupported && board && rel && asset);
-        if (canFlash) {
-          const manifestUrl =
-            `/flasher/api/manifest?board=${encodeURIComponent(board.id)}&tag=${encodeURIComponent(rel.tag)}`;
-          elEspBtn.setAttribute('manifest', manifestUrl);
-          elEspBtn.hidden = false;
-          elBtnDisabled.style.display = 'none';
-        } else {
-          elEspBtn.hidden = true;
-          elEspBtn.removeAttribute('manifest');
-          elBtnDisabled.style.display = '';
-          elBtnDisabled.disabled = true;
-        }
-      }
-
-      async function loadReleases(forceRefresh) {
-        showError('');
-        elBtnRefresh.disabled = true;
-        elBtnRefresh.textContent = 'Lade…';
-
-        try {
-          const url = forceRefresh ? '/flasher/api/releases?refresh=1' : '/flasher/api/releases';
-          const res = await fetch(url, { headers: { Accept: 'application/json' } });
-          const data = await res.json();
-
-          state.repo = data.repo || '';
-          state.boards = Array.isArray(data.boards) ? data.boards : [];
-          state.releases = Array.isArray(data.releases) ? data.releases : [];
-
-          if (state.repo) {
-            elRepoLink.href = `https://github.com/${state.repo}/releases`;
-            elRepoLink.style.display = '';
-          }
-
-          if (!res.ok) {
-            showError(data.error || `Fehler beim Laden der Releases (HTTP ${res.status})`);
-          }
-
-          if (!state.selectedTag || !state.releases.some((r) => r.tag === state.selectedTag)) {
-            state.selectedTag = state.releases.length > 0 ? state.releases[0].tag : null;
-          }
-
-          if (!state.selectedBoardId || !state.boards.some((b) => b.id === state.selectedBoardId)) {
-            state.selectedBoardId = state.boards.length > 0 ? state.boards[0].id : null;
-          }
-
+      elBoardGrid.querySelectorAll('.board-card[data-board-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (state.flashing) return;
+          state.selectedBoardId = btn.getAttribute('data-board-id');
           renderBoards();
-          renderReleaseSelect();
-          renderFlashArea();
-        } catch (err) {
-          showError(`Verbindungsfehler: ${err.message}`);
-          renderBoards();
-          renderReleaseSelect();
-          renderFlashArea();
-        } finally {
-          elBtnRefresh.disabled = false;
-          elBtnRefresh.textContent = 'Aktualisieren';
-        }
-      }
-
-      elReleaseSelect.addEventListener('change', () => {
-        state.selectedTag = elReleaseSelect.value || null;
-        renderReleaseMeta();
-        renderBoards();
-        renderFlashArea();
+          renderFirmwareInfo();
+          updateFlashButtonState();
+        });
       });
+    }
 
-      elBtnRefresh.addEventListener('click', () => loadReleases(true));
+    function renderReleaseSelect() {
+      if (state.releases.length === 0) {
+        elReleaseSelect.innerHTML = '<option value="">Keine Releases verfügbar</option>';
+        elReleaseSelect.disabled = true;
+        renderFirmwareInfo();
+        return;
+      }
 
-      loadReleases(false);
-    })();
+      elReleaseSelect.disabled = state.flashing;
+      elReleaseSelect.innerHTML = state.releases
+        .map((rel) => {
+          const suffix = rel.prerelease ? ' (Pre-Release)' : '';
+          return `<option value="${escHtml(rel.tag)}" ${
+            rel.tag === state.selectedTag ? 'selected' : ''
+          }>${escHtml(rel.tag)}${suffix}</option>`;
+        })
+        .join('');
+
+      renderFirmwareInfo();
+    }
+
+    function renderFirmwareInfo() {
+      const rel = getSelectedRelease();
+      const asset = getSelectedAsset();
+
+      if (!rel) {
+        elFwDateHint.textContent = '';
+        elFwInfo.innerHTML = '<span>Kein Release ausgewählt.</span>';
+        elNotesWrap.style.display = 'none';
+        return;
+      }
+
+      elFwDateHint.textContent = rel.published_at ? `Release vom ${formatDate(rel.published_at)}` : '';
+
+      const parts = [];
+      if (asset) {
+        parts.push(`<span>Größe: <strong>${escHtml(formatBytes(asset.size))}</strong></span>`);
+        parts.push(`<a href="${escHtml(asset.download_path)}" download>${escHtml(asset.name)} ↓</a>`);
+      } else {
+        parts.push(`<span class="c-red">Kein .bin-Asset für das gewählte Board</span>`);
+      }
+      if (rel.html_url) {
+        parts.push(`<a href="${escHtml(rel.html_url)}" target="_blank" rel="noopener">GitHub ↗</a>`);
+      }
+      elFwInfo.innerHTML = parts.join('');
+
+      const body = (rel.body || '').trim();
+      if (body) {
+        elNotesBody.textContent = body;
+        elNotesWrap.style.display = '';
+      } else {
+        elNotesWrap.style.display = 'none';
+      }
+    }
+
+    function updateFlashButtonState() {
+      const canFlash = Boolean(
+        !state.flashing &&
+        state.webSerialSupported &&
+        getSelectedBoard() &&
+        getSelectedRelease() &&
+        getSelectedAsset()
+      );
+      elBtnFlash.disabled = !canFlash;
+      elBtnFlash.textContent = state.flashing ? 'Flashe…' : 'Firmware flashen';
+      elBaudSelect.disabled = state.flashing;
+      elChkErase.disabled = state.flashing;
+      elReleaseSelect.disabled = state.flashing || state.releases.length === 0;
+      elBtnRefresh.disabled = state.flashing;
+    }
+
+    async function downloadBinaryWithProgress(url, expectedSize) {
+      const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error(`Firmware-Download fehlgeschlagen (HTTP ${res.status})`);
+      }
+
+      const headerLen = parseInt(res.headers.get('content-length') || '0', 10);
+      const total = headerLen > 0 ? headerLen : expectedSize || 0;
+
+      if (!res.body || !res.body.getReader) {
+        const buf = new Uint8Array(await res.arrayBuffer());
+        setProgress('Lade Binary…', 100, `${formatBytes(buf.length)} geladen`);
+        return buf;
+      }
+
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        const pct = total > 0 ? Math.min(100, (received / total) * 100) : 0;
+        const detail = total > 0
+          ? `${formatBytes(received)} / ${formatBytes(total)}`
+          : `${formatBytes(received)} geladen`;
+        setProgress('Lade Binary…', pct, detail);
+      }
+
+      const merged = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return merged;
+    }
+
+    async function startFlash() {
+      const board = getSelectedBoard();
+      const rel = getSelectedRelease();
+      const asset = getSelectedAsset();
+      if (!board || !rel || !asset) return;
+
+      const baudrate = parseInt(elBaudSelect.value, 10) || 460800;
+      const fullErase = elChkErase.checked;
+
+      state.flashing = true;
+      updateFlashButtonState();
+      renderBoards();
+      clearLog();
+
+      let transport = null;
+
+      try {
+        setProgress('Verbinde…', 0, 'Bitte seriellen Port im Browser-Dialog auswählen.');
+        appendLog(`[flasher] Board: ${board.name} (${board.chip})\n`);
+        appendLog(`[flasher] Release: ${rel.tag} (${asset.name})\n`);
+        appendLog(`[flasher] Baudrate: ${baudrate}, Full Erase: ${fullErase ? 'Ja' : 'Nein'}, Compress: Ja\n`);
+
+        const port = await navigator.serial.requestPort();
+        transport = new Transport(port, true);
+
+        const terminal = {
+          clean() {
+            clearLog();
+          },
+          writeLine(data) {
+            appendLog(String(data) + '\n');
+          },
+          write(data) {
+            appendLog(String(data));
+          },
+        };
+
+        setProgress('Verbinde…', 5, `Synchronisiere mit ${board.chip} @ ${baudrate} Baud…`);
+        const loader = new ESPLoader({
+          transport,
+          baudrate,
+          terminal,
+        });
+
+        const chipName = await loader.main();
+        appendLog(`[flasher] Verbunden: ${chipName}\n`);
+
+        setProgress('Lade Binary…', 0, `Lade ${asset.name}…`);
+        const binBytes = await downloadBinaryWithProgress(asset.download_path, asset.size);
+        appendLog(`[flasher] Binary geladen (${binBytes.length} Bytes)\n`);
+
+        if (fullErase) {
+          setProgress('Lösche Flash…', 0, 'Full Erase läuft (kann einige Sekunden dauern)…');
+          appendLog('[flasher] Starte Full Erase…\n');
+          await loader.eraseFlash();
+          appendLog('[flasher] Flash gelöscht.\n');
+        }
+
+        const binaryString = uint8ToBinaryString(binBytes);
+        const flashOffset = board.offset || 0x0;
+
+        setProgress('Flashe…', 0, `Schreibe komprimiert an 0x${flashOffset.toString(16)}…`);
+        await loader.writeFlash({
+          fileArray: [{ data: binaryString, address: flashOffset }],
+          flashSize: 'keep',
+          flashMode: 'keep',
+          flashFreq: 'keep',
+          eraseAll: false,
+          compress: true,
+          reportProgress: (_fileIndex, written, total) => {
+            const pct = total > 0 ? Math.min(100, (written / total) * 100) : 0;
+            setProgress(
+              'Flashe…',
+              pct,
+              `${formatBytes(written)} / ${formatBytes(total)} geschrieben (komprimiert)`
+            );
+          },
+        });
+
+        setProgress('Neustart…', 100, 'Führe Hard-Reset durch…');
+        appendLog('[flasher] Flash abgeschlossen, führe Hard-Reset aus…\n');
+        if (typeof loader.hardReset === 'function') {
+          await loader.hardReset();
+        } else if (typeof loader.after === 'function') {
+          await loader.after('hard_reset');
+        }
+
+        setProgress(
+          'Fertig',
+          100,
+          `${board.name} wurde erfolgreich mit ${rel.tag} geflasht und neu gestartet.`,
+          'done'
+        );
+        appendLog('[flasher] Erfolgreich abgeschlossen.\n');
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        appendLog(`\n[FEHLER] ${msg}\n`);
+        elConsoleWrap.open = true;
+
+        if (err && err.name === 'NotFoundError') {
+          setProgress(
+            'Abgebrochen',
+            0,
+            'Kein serieller Port ausgewählt.',
+            'error'
+          );
+        } else {
+          setProgress(
+            'Flash fehlgeschlagen',
+            0,
+            `${msg} — Tipp: Baudrate auf 115200 stellen, USB-Datenkabel prüfen oder beim Verbinden die BOOT-Taste gedrückt halten.`,
+            'error'
+          );
+        }
+      } finally {
+        if (transport) {
+          try {
+            await transport.disconnect();
+            appendLog('[flasher] Serieller Port geschlossen.\n');
+          } catch (_) {
+            // ignore disconnect errors
+          }
+        }
+        state.flashing = false;
+        renderBoards();
+        updateFlashButtonState();
+      }
+    }
+
+    async function loadReleases(forceRefresh) {
+      showError('');
+      elBtnRefresh.disabled = true;
+      elBtnRefresh.textContent = 'Lade…';
+
+      try {
+        const url = forceRefresh ? '/flasher/api/releases?refresh=1' : '/flasher/api/releases';
+        const res = await fetch(url, { headers: { Accept: 'application/json' } });
+        const data = await res.json();
+
+        state.repo = data.repo || '';
+        state.boards = Array.isArray(data.boards) ? data.boards : [];
+        state.releases = Array.isArray(data.releases) ? data.releases : [];
+
+        if (state.repo) {
+          elRepoLink.href = `https://github.com/${state.repo}/releases`;
+          elRepoLink.style.display = '';
+        }
+
+        if (!res.ok) {
+          showError(data.error || `Fehler beim Laden der Releases (HTTP ${res.status})`);
+        }
+
+        if (!state.selectedTag || !state.releases.some((r) => r.tag === state.selectedTag)) {
+          state.selectedTag = state.releases.length > 0 ? state.releases[0].tag : null;
+        }
+        if (!state.selectedBoardId || !state.boards.some((b) => b.id === state.selectedBoardId)) {
+          state.selectedBoardId = state.boards.length > 0 ? state.boards[0].id : null;
+        }
+
+        renderBoards();
+        renderReleaseSelect();
+        updateFlashButtonState();
+      } catch (err) {
+        showError(`Verbindungsfehler: ${err.message}`);
+        renderBoards();
+        renderReleaseSelect();
+        updateFlashButtonState();
+      } finally {
+        elBtnRefresh.disabled = state.flashing;
+        elBtnRefresh.textContent = 'Aktualisieren';
+      }
+    }
+
+    elReleaseSelect.addEventListener('change', () => {
+      state.selectedTag = elReleaseSelect.value || null;
+      renderBoards();
+      renderFirmwareInfo();
+      updateFlashButtonState();
+    });
+
+    elBtnRefresh.addEventListener('click', () => loadReleases(true));
+    elBtnFlash.addEventListener('click', startFlash);
+
+    loadReleases(false);
   </script>
 </body>
 </html>

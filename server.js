@@ -592,6 +592,7 @@ app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Disposition');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
   }
@@ -879,6 +880,7 @@ app.get('/flasher/api/download/:tag/:asset', async (req, res) => {
     const headers = {
       'User-Agent': 'carinthiamesh-health-addon',
       Accept: 'application/octet-stream',
+      'Accept-Encoding': 'identity',
     };
     if (useApiUrl) {
       headers.Authorization = `Bearer ${CONFIG.githubToken}`;
