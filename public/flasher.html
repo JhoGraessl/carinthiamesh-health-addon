@@ -1007,7 +1007,7 @@
   </main>
 
   <script type="module">
-    import { ESPLoader, Transport } from 'https://unpkg.com/esptool-js@0.4.5/bundle.js';
+    import { ESPLoader, Transport } from 'https://unpkg.com/esptool-js@0.5.4/bundle.js';
 
     const state = {
       repo: '',
@@ -1094,13 +1094,105 @@
       });
     }
 
-    function uint8ToBinaryString(bytes) {
+    // Strict byte-for-byte Latin-1 binary string conversion (never UTF-8 TextDecoder)
+    function uint8ToBinaryString(input) {
+      const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
       const chunkSize = 0x8000;
       const chunks = [];
       for (let i = 0; i < bytes.length; i += chunkSize) {
         chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
       }
       return chunks.join('');
+    }
+
+    // Pure-JS RFC 1321 MD5 for Latin-1 binary strings / Uint8Array (for esptool-js verify)
+    const MD5_S = [
+      7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+      5,  9, 14, 20, 5,  9, 14, 20, 5,  9, 14, 20, 5,  9, 14, 20,
+      4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+      6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ];
+    const MD5_K = new Uint32Array(64);
+    for (let i = 0; i < 64; i++) {
+      MD5_K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0;
+    }
+
+    function md5BinaryString(input) {
+      const len = input.length;
+      const isStr = typeof input === 'string';
+      const paddedLen = (((len + 8) >>> 6) + 1) << 6;
+      const msg = new Uint8Array(paddedLen);
+
+      if (isStr) {
+        for (let i = 0; i < len; i++) {
+          msg[i] = input.charCodeAt(i) & 0xff;
+        }
+      } else {
+        msg.set(input);
+      }
+
+      msg[len] = 0x80;
+      const dv = new DataView(msg.buffer);
+      dv.setUint32(paddedLen - 8, (len << 3) >>> 0, true);
+      dv.setUint32(paddedLen - 4, (len >>> 29) >>> 0, true);
+
+      let a0 = 0x67452301;
+      let b0 = 0xefcdab89;
+      let c0 = 0x98badcfe;
+      let d0 = 0x10325476;
+      const M = new Uint32Array(16);
+
+      for (let offset = 0; offset < paddedLen; offset += 64) {
+        for (let j = 0; j < 16; j++) {
+          M[j] = dv.getUint32(offset + j * 4, true);
+        }
+
+        let A = a0;
+        let B = b0;
+        let C = c0;
+        let D = d0;
+
+        for (let i = 0; i < 64; i++) {
+          let F;
+          let g;
+          if (i < 16) {
+            F = (B & C) | (~B & D);
+            g = i;
+          } else if (i < 32) {
+            F = (D & B) | (~D & C);
+            g = (5 * i + 1) & 15;
+          } else if (i < 48) {
+            F = B ^ C ^ D;
+            g = (3 * i + 5) & 15;
+          } else {
+            F = C ^ (B | ~D);
+            g = (7 * i) & 15;
+          }
+          const sum = (A + F + MD5_K[i] + M[g]) >>> 0;
+          A = D;
+          D = C;
+          C = B;
+          const s = MD5_S[i];
+          B = (B + (((sum << s) | (sum >>> (32 - s))) >>> 0)) >>> 0;
+        }
+
+        a0 = (a0 + A) >>> 0;
+        b0 = (b0 + B) >>> 0;
+        c0 = (c0 + C) >>> 0;
+        d0 = (d0 + D) >>> 0;
+      }
+
+      const out = [a0, b0, c0, d0];
+      let hex = '';
+      for (let i = 0; i < 4; i++) {
+        const w = out[i];
+        hex +=
+          (w & 0xff).toString(16).padStart(2, '0') +
+          ((w >>> 8) & 0xff).toString(16).padStart(2, '0') +
+          ((w >>> 16) & 0xff).toString(16).padStart(2, '0') +
+          ((w >>> 24) & 0xff).toString(16).padStart(2, '0');
+      }
+      return hex;
     }
 
     function clearLog() {
@@ -1457,6 +1549,14 @@
 
         const chipName = await loader.main();
         appendLog(`[flasher] Verbunden: ${chipName}\n`);
+        if (typeof loader.getFlashSize === 'function') {
+          try {
+            const detectedSize = await loader.getFlashSize();
+            appendLog(`[flasher] Erkannte Flash-Größe: ${detectedSize}\n`);
+          } catch (_) {
+            // ignore optional detection log
+          }
+        }
 
         setProgress('Lade Binary…', 0, `Lade ${asset.name}…`);
         const binBytes = await downloadBinaryWithProgress(asset.download_path, asset.size);
@@ -1472,14 +1572,15 @@
         const binaryString = uint8ToBinaryString(binBytes);
         const flashOffset = board.offset || 0x0;
 
-        setProgress('Flashe…', 0, `Schreibe komprimiert an 0x${flashOffset.toString(16)}…`);
+        setProgress('Flashe…', 0, `Schreibe komprimiert an 0x${flashOffset.toString(16)} (8MB Flash, MD5-Verify)…`);
         await loader.writeFlash({
           fileArray: [{ data: binaryString, address: flashOffset }],
-          flashSize: 'keep',
+          flashSize: '8MB',
           flashMode: 'keep',
           flashFreq: 'keep',
           eraseAll: false,
           compress: true,
+          calculateMD5Hash: (image) => md5BinaryString(image),
           reportProgress: (_fileIndex, written, total) => {
             const pct = total > 0 ? Math.min(100, (written / total) * 100) : 0;
             setProgress(
@@ -1491,11 +1592,11 @@
         });
 
         setProgress('Neustart…', 100, 'Führe Hard-Reset durch…');
-        appendLog('[flasher] Flash abgeschlossen, führe Hard-Reset aus…\n');
-        if (typeof loader.hardReset === 'function') {
-          await loader.hardReset();
-        } else if (typeof loader.after === 'function') {
+        appendLog('[flasher] Flash & MD5-Prüfung abgeschlossen, führe Hard-Reset aus…\n');
+        if (typeof loader.after === 'function') {
           await loader.after('hard_reset');
+        } else if (typeof loader.hardReset === 'function') {
+          await loader.hardReset();
         }
 
         setProgress(
