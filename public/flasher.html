@@ -1595,27 +1595,144 @@
     // USB-Serial Observer Config Protocol (115200 Baud)
     // -----------------------------------------------------------------------
     const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const BOOT_START_RE = /ESP-ROM:|rst:0x|boot:0x|\[LORA\]|\[BOOT\]|\[SYS\]\s+Start/i;
+    const SETUP_DONE_RE = /\[SYS\]\s*Setup abgeschlossen\./i;
 
     async function withObserverSerial(taskFn) {
       let port = null;
       let reader = null;
       let writer = null;
+      let pumpStopped = false;
 
       try {
         port = await navigator.serial.requestPort();
         await port.open({ baudRate: 115200 });
+
+        try {
+          await port.setSignals({ dataTerminalReady: true, requestToSend: false });
+        } catch (_) {
+          // Some USB-UART adapters do not support setSignals
+        }
+
         reader = port.readable.getReader();
         writer = port.writable.getWriter();
 
         const encoder = new TextEncoder();
         const decoder = new TextDecoder();
-        let lineBuffer = '';
+        const lineQueue = [];
+        let pendingResolve = null;
+        let streamClosed = false;
+        let streamError = null;
+
+        const pushLine = (line) => {
+          appendLog(`[serial] ${line}\n`);
+          if (pendingResolve) {
+            const resolve = pendingResolve;
+            pendingResolve = null;
+            resolve({ line });
+          } else {
+            lineQueue.push(line);
+          }
+        };
+
+        // Single continuous read pump (prevents overlapping reader.read() calls)
+        const pumpPromise = (async () => {
+          let buf = '';
+          try {
+            while (!pumpStopped) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              const parts = buf.split(/\r?\n/);
+              buf = parts.pop() || '';
+              for (const raw of parts) {
+                const line = raw.trim();
+                if (line) pushLine(line);
+              }
+            }
+          } catch (err) {
+            if (!pumpStopped) streamError = err;
+          } finally {
+            streamClosed = true;
+            if (pendingResolve) {
+              const resolve = pendingResolve;
+              pendingResolve = null;
+              resolve({ done: true, error: streamError });
+            }
+          }
+        })();
+
+        const nextLine = (timeoutMs) => {
+          if (lineQueue.length > 0) {
+            return Promise.resolve({ line: lineQueue.shift() });
+          }
+          if (streamClosed) {
+            return Promise.resolve({ done: true, error: streamError });
+          }
+          return new Promise((resolve) => {
+            const timerId = setTimeout(() => {
+              if (pendingResolve === onLineReady) {
+                pendingResolve = null;
+              }
+              resolve({ timeout: true });
+            }, Math.max(1, timeoutMs));
+
+            const onLineReady = (evt) => {
+              clearTimeout(timerId);
+              resolve(evt);
+            };
+            pendingResolve = onLineReady;
+          });
+        };
 
         const sendLine = async (line) => {
           await writer.write(encoder.encode(line + '\n'));
         };
 
-        const readUntil = async (onLine, timeoutMs) => {
+        // 1. Sniff for ~600 ms after port.open + setSignals to detect ESP32-S3 boot reset
+        let bootDetected = false;
+        let setupCompleted = false;
+        const sniffDeadline = Date.now() + 600;
+        while (Date.now() < sniffDeadline) {
+          const evt = await nextLine(sniffDeadline - Date.now());
+          if (evt.timeout || evt.done) break;
+          if (SETUP_DONE_RE.test(evt.line)) {
+            setupCompleted = true;
+            break;
+          }
+          if (BOOT_START_RE.test(evt.line)) {
+            bootDetected = true;
+            break;
+          }
+        }
+
+        // 2. If boot output was detected, wait up to 5 s for "[SYS] Setup abgeschlossen."
+        if (bootDetected && !setupCompleted) {
+          appendLog('[config] Boot-Output erkannt – warte auf "[SYS] Setup abgeschlossen."…\n');
+          const bootDeadline = Date.now() + 5000;
+          while (Date.now() < bootDeadline) {
+            const evt = await nextLine(bootDeadline - Date.now());
+            if (evt.timeout || evt.done) break;
+            if (SETUP_DONE_RE.test(evt.line)) {
+              setupCompleted = true;
+              appendLog('[config] Boot abgeschlossen, Gerät bereit.\n');
+              break;
+            }
+          }
+          if (!setupCompleted) {
+            appendLog('[config] Boot-Wartezeit (5 s) abgelaufen, fahre fort…\n');
+          }
+        }
+
+        // Flush newline before issuing command
+        await sendLine('');
+        await delay(80);
+
+        // Helper that sends a command and automatically retries once if a late reboot finishes
+        const sendAndRead = async (commandLine, onLine, timeoutMs, onRetryReset) => {
+          let retried = false;
+          await sendLine(commandLine);
+
           const deadline = Date.now() + timeoutMs;
           while (true) {
             const remaining = deadline - Date.now();
@@ -1623,45 +1740,35 @@
               throw new Error('Zeitüberschreitung beim Warten auf Antwort vom Gerät (115200 Baud)');
             }
 
-            let timerId;
-            const timeoutPromise = new Promise((_, reject) => {
-              timerId = setTimeout(() => {
-                reject(new Error('Zeitüberschreitung beim Warten auf Antwort vom Gerät'));
-              }, remaining);
-            });
-
-            let result;
-            try {
-              result = await Promise.race([reader.read(), timeoutPromise]);
-            } finally {
-              clearTimeout(timerId);
+            const evt = await nextLine(remaining);
+            if (evt.timeout) {
+              throw new Error('Zeitüberschreitung beim Warten auf Antwort vom Gerät (115200 Baud)');
+            }
+            if (evt.done) {
+              throw evt.error || new Error('Serielle Verbindung wurde unerwartet getrennt');
             }
 
-            if (!result || result.done) {
-              throw new Error('Serielle Verbindung wurde unerwartet getrennt');
+            if (SETUP_DONE_RE.test(evt.line) && !retried) {
+              retried = true;
+              appendLog('[config] Später Neustart erkannt – sende Befehl automatisch erneut…\n');
+              if (typeof onRetryReset === 'function') onRetryReset();
+              await delay(120);
+              await sendLine(commandLine);
+              continue;
             }
 
-            lineBuffer += decoder.decode(result.value, { stream: true });
-            const parts = lineBuffer.split(/\r?\n/);
-            lineBuffer = parts.pop() || '';
-
-            for (const rawLine of parts) {
-              const line = rawLine.trim();
-              if (!line) continue;
-              appendLog(`[serial] ${line}\n`);
-              const done = onLine(line);
-              if (done !== undefined) return done;
-            }
+            const result = onLine(evt.line);
+            if (result !== undefined) return result;
           }
         };
 
-        // Brief settle & flush newline
-        await delay(250);
-        await sendLine('');
-        await delay(100);
-
-        return await taskFn({ sendLine, readUntil });
+        const out = await taskFn({ sendLine, sendAndRead });
+        pumpStopped = true;
+        try { await reader.cancel(); } catch (_) {}
+        await pumpPromise.catch(() => {});
+        return out;
       } finally {
+        pumpStopped = true;
         if (reader) {
           try { await reader.cancel(); } catch (_) {}
           try { reader.releaseLock(); } catch (_) {}
@@ -1701,30 +1808,36 @@
       state.configBusy = true;
       updateFlashButtonState();
       setCfgStatus('Verbinde per USB-Serial (115200 Baud) und lese Konfiguration…', 'busy');
-      appendLog('\n[config] Sende CM_CFG_GET…\n');
+      appendLog('\n[config] Starte CM_CFG_GET…\n');
 
       try {
-        const parsed = await withObserverSerial(async ({ sendLine, readUntil }) => {
+        const parsed = await withObserverSerial(async ({ sendAndRead }) => {
           let capturing = false;
           const jsonLines = [];
 
-          await sendLine('CM_CFG_GET');
-
-          const rawJson = await readUntil((line) => {
-            if (line === 'CM_CFG_BEGIN') {
-              capturing = true;
-              jsonLines.length = 0;
+          const rawJson = await sendAndRead(
+            'CM_CFG_GET',
+            (line) => {
+              if (line === 'CM_CFG_BEGIN') {
+                capturing = true;
+                jsonLines.length = 0;
+                return undefined;
+              }
+              if (line === 'CM_CFG_END') {
+                if (!capturing) return undefined;
+                return jsonLines.join('\n');
+              }
+              if (capturing) {
+                jsonLines.push(line);
+              }
               return undefined;
+            },
+            10000,
+            () => {
+              capturing = false;
+              jsonLines.length = 0;
             }
-            if (line === 'CM_CFG_END') {
-              if (!capturing) return undefined;
-              return jsonLines.join('\n');
-            }
-            if (capturing) {
-              jsonLines.push(line);
-            }
-            return undefined;
-          }, 8000);
+          );
 
           return JSON.parse(rawJson);
         });
@@ -1763,22 +1876,24 @@
       state.configBusy = true;
       updateFlashButtonState();
       setCfgStatus('Verbinde per USB-Serial (115200 Baud) und schreibe Konfiguration…', 'busy');
-      appendLog('\n[config] Sende CM_CFG_SET…\n');
+      appendLog('\n[config] Starte CM_CFG_SET…\n');
 
       try {
         const serialized = JSON.stringify(configObj);
-        await withObserverSerial(async ({ sendLine, readUntil }) => {
-          await sendLine(`CM_CFG_SET ${serialized}`);
-
-          const reply = await readUntil((line) => {
-            if (/^CM_CFG_ERR|^ERR/i.test(line)) {
-              throw new Error(`Gerät meldet Fehler: ${line}`);
-            }
-            if (/^CM_CFG_OK|^OK\b|SAVED/i.test(line)) {
-              return line;
-            }
-            return undefined;
-          }, 7000);
+        await withObserverSerial(async ({ sendLine, sendAndRead }) => {
+          const reply = await sendAndRead(
+            `CM_CFG_SET ${serialized}`,
+            (line) => {
+              if (/^CM_CFG_ERR|^ERR/i.test(line)) {
+                throw new Error(`Gerät meldet Fehler: ${line}`);
+              }
+              if (/^CM_CFG_OK|^OK\b|SAVED/i.test(line)) {
+                return line;
+              }
+              return undefined;
+            },
+            10000
+          );
 
           appendLog(`[config] Bestätigt (${reply}), sende CM_REBOOT…\n`);
           await sendLine('CM_REBOOT');
