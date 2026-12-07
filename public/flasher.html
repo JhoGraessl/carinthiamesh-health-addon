@@ -553,6 +553,210 @@
       font-size: 0.84rem;
       grid-column: 1 / -1;
     }
+
+    /* Post-Flash Quick Actions */
+    .post-flash-actions {
+      display: none;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 6px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .post-flash-actions.visible {
+      display: flex;
+    }
+
+    .btn-secondary {
+      appearance: none;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 8px 14px;
+      font-size: 0.83rem;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--accent);
+    }
+
+    .btn-secondary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary.accent-outline {
+      border-color: rgba(167, 139, 250, 0.55);
+      color: var(--accent-hover);
+    }
+
+    /* Step 4: Config Backup / Restore & Quick-Setup */
+    .sub-block {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .sub-block + .sub-block {
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .sub-title {
+      margin: 0;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .cfg-actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px 16px;
+    }
+
+    @media (max-width: 640px) {
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    .field-highlight {
+      padding: 12px 14px;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      border-left: 3px solid var(--accent);
+      border-radius: 7px;
+    }
+
+    .field label {
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .field-opt {
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 8px 11px;
+      font-size: 0.85rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .field-highlight .input {
+      background: var(--surface);
+    }
+
+    .input:focus {
+      border-color: var(--accent);
+    }
+
+    .input::placeholder {
+      color: #6f5f91;
+    }
+
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-wrap .input {
+      padding-right: 68px;
+    }
+
+    .input-toggle {
+      position: absolute;
+      right: 8px;
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 0.74rem;
+      font-family: inherit;
+      cursor: pointer;
+      padding: 3px 6px;
+    }
+
+    .input-toggle:hover {
+      color: var(--text);
+    }
+
+    .field-hint {
+      font-size: 0.75rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .cfg-status {
+      display: none;
+      padding: 11px 14px;
+      border-radius: 7px;
+      font-size: 0.82rem;
+      line-height: 1.45;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .cfg-status.visible {
+      display: block;
+    }
+
+    .cfg-status.ok {
+      border-color: rgba(74, 222, 128, 0.45);
+      color: var(--green);
+      background: rgba(74, 222, 128, 0.06);
+    }
+
+    .cfg-status.err {
+      border-color: rgba(248, 113, 113, 0.45);
+      color: #fecaca;
+      background: rgba(248, 113, 113, 0.07);
+    }
+
+    .cfg-status.busy {
+      border-color: rgba(167, 139, 250, 0.45);
+      color: var(--accent-hover);
+    }
   </style>
 </head>
 <body>
@@ -643,12 +847,162 @@
           <div id="progress-fill" class="progress-fill"></div>
         </div>
         <div id="progress-detail" class="progress-detail num"></div>
+        <div id="post-flash-actions" class="post-flash-actions">
+          <button id="btn-post-setup" type="button" class="btn-secondary accent-outline">
+            Jetzt WLAN &amp; Name einrichten
+          </button>
+          <button id="btn-post-restore" type="button" class="btn-secondary" style="display:none">
+            Gesicherte Config wiederherstellen
+          </button>
+        </div>
       </div>
 
       <details id="console-wrap" class="collapsible">
-        <summary>Serial-Konsole (esptool-js Log)</summary>
+        <summary>Serial-Konsole (esptool-js &amp; Config Log)</summary>
         <pre id="console-body" class="console-body mono">Noch keine Ausgabe.</pre>
       </details>
+    </section>
+
+    <!-- Step 4: USB-Serial Config Backup/Restore & Quick-Setup -->
+    <section id="config-section" class="step-card">
+      <div class="step-head">
+        <h2 class="step-title"><span class="step-num">4.</span> Gerät konfigurieren &amp; Config Backup/Restore</h2>
+        <span class="step-hint num">Web Serial · 115200 Baud</span>
+      </div>
+
+      <div id="cfg-status" class="cfg-status" role="status"></div>
+
+      <!-- Backup & Restore -->
+      <div class="sub-block">
+        <h3 class="sub-title">Backup &amp; Restore (Keys bleiben erhalten)</h3>
+        <div class="cfg-actions-row">
+          <button id="btn-cfg-backup" type="button" class="btn-secondary">
+            Config vom Gerät sichern (.json)
+          </button>
+          <button id="btn-cfg-restore-file" type="button" class="btn-secondary">
+            Config-Datei einspielen (.json)
+          </button>
+          <button id="btn-cfg-restore-cached" type="button" class="btn-secondary accent-outline" style="display:none">
+            Gesicherte Config wiederherstellen
+          </button>
+          <input id="input-cfg-file" type="file" accept=".json,application/json" hidden />
+        </div>
+        <div id="cached-backup-hint" class="field-hint" style="display:none"></div>
+      </div>
+
+      <!-- Quick-Setup -->
+      <div class="sub-block">
+        <h3 class="sub-title">Schnell-Einrichtung (Quick-Setup)</h3>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfg-name">Observer-Name <span class="field-opt">(optional)</span></label>
+            <input
+              id="cfg-name"
+              type="text"
+              class="input"
+              placeholder="Leer lassen für automatischen Namen CM-Observer-XXXX"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="field">
+            <label for="cfg-iata">IATA-Code</label>
+            <input
+              id="cfg-iata"
+              type="text"
+              class="input mono"
+              value="KLU"
+              maxlength="8"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="field">
+            <label for="cfg-ssid">WLAN SSID</label>
+            <input
+              id="cfg-ssid"
+              type="text"
+              class="input"
+              placeholder="Dein WLAN-Name"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="field">
+            <label for="cfg-wifi-pass">WLAN Passwort</label>
+            <div class="input-wrap">
+              <input
+                id="cfg-wifi-pass"
+                type="password"
+                class="input"
+                placeholder="WLAN-Passwort"
+                autocomplete="off"
+              />
+              <button type="button" class="input-toggle" data-toggle-pass="cfg-wifi-pass">Zeigen</button>
+            </div>
+          </div>
+
+          <div class="field full field-highlight">
+            <label for="cfg-owner-key">Owner Public Key</label>
+            <input
+              id="cfg-owner-key"
+              type="text"
+              class="input mono"
+              placeholder="64-stelliger Hex Public Key aus MeshCore"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <span class="field-hint">
+              Erforderlich, damit dein Observer auf <strong>map.carinthiamesh.com</strong> eindeutig deinem Node zugeordnet wird.
+            </span>
+          </div>
+        </div>
+
+        <details class="collapsible">
+          <summary>MQTT-Einstellungen (CarinthiaMesh vorausgefüllt)</summary>
+          <div class="form-grid" style="margin-top:12px">
+            <div class="field">
+              <label for="cfg-mqtt-host">MQTT Host</label>
+              <input id="cfg-mqtt-host" type="text" class="input mono" value="mqtt.carinthiamesh.com" />
+            </div>
+
+            <div class="field">
+              <label for="cfg-mqtt-port">Port</label>
+              <input id="cfg-mqtt-port" type="number" class="input num" value="443" min="1" max="65535" />
+            </div>
+
+            <div class="field full">
+              <label for="cfg-mqtt-proto">Protokoll</label>
+              <select id="cfg-mqtt-proto" class="select">
+                <option value="wss_verify" selected>WSS (WebSockets + TLS, Zertifikat prüfen: Ja)</option>
+                <option value="wss_noverify">WSS (WebSockets + TLS, Zertifikat prüfen: Nein)</option>
+                <option value="mqtts_verify">MQTTS (TLS, Zertifikat prüfen: Ja)</option>
+                <option value="mqtt">MQTT (Unverschlüsselt)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="cfg-mqtt-user">Benutzername</label>
+              <input id="cfg-mqtt-user" type="text" class="input mono" value="klu-user" autocomplete="off" />
+            </div>
+
+            <div class="field">
+              <label for="cfg-mqtt-pass">Passwort</label>
+              <div class="input-wrap">
+                <input id="cfg-mqtt-pass" type="password" class="input mono" value="816c]EF0&quot;ly?" autocomplete="off" />
+                <button type="button" class="input-toggle" data-toggle-pass="cfg-mqtt-pass">Zeigen</button>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <div class="cfg-actions-row" style="margin-top:4px">
+          <button id="btn-cfg-apply" type="button" class="btn-primary">
+            Einstellungen aufs Gerät schreiben
+          </button>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -662,6 +1016,8 @@
       selectedBoardId: null,
       selectedTag: null,
       flashing: false,
+      configBusy: false,
+      cachedBackup: null, // { data, filename }
       webSerialSupported: 'serial' in navigator,
     };
 
@@ -686,6 +1042,27 @@
     const elProgressDetail = document.getElementById('progress-detail');
     const elConsoleWrap = document.getElementById('console-wrap');
     const elConsoleBody = document.getElementById('console-body');
+    const elPostFlashActions = document.getElementById('post-flash-actions');
+    const elBtnPostSetup = document.getElementById('btn-post-setup');
+    const elBtnPostRestore = document.getElementById('btn-post-restore');
+    const elConfigSection = document.getElementById('config-section');
+    const elCfgStatus = document.getElementById('cfg-status');
+    const elBtnCfgBackup = document.getElementById('btn-cfg-backup');
+    const elBtnCfgRestoreFile = document.getElementById('btn-cfg-restore-file');
+    const elBtnCfgRestoreCached = document.getElementById('btn-cfg-restore-cached');
+    const elInputCfgFile = document.getElementById('input-cfg-file');
+    const elCachedBackupHint = document.getElementById('cached-backup-hint');
+    const elBtnCfgApply = document.getElementById('btn-cfg-apply');
+    const elCfgName = document.getElementById('cfg-name');
+    const elCfgIata = document.getElementById('cfg-iata');
+    const elCfgSsid = document.getElementById('cfg-ssid');
+    const elCfgWifiPass = document.getElementById('cfg-wifi-pass');
+    const elCfgOwnerKey = document.getElementById('cfg-owner-key');
+    const elCfgMqttHost = document.getElementById('cfg-mqtt-host');
+    const elCfgMqttPort = document.getElementById('cfg-mqtt-port');
+    const elCfgMqttProto = document.getElementById('cfg-mqtt-proto');
+    const elCfgMqttUser = document.getElementById('cfg-mqtt-user');
+    const elCfgMqttPass = document.getElementById('cfg-mqtt-pass');
 
     if (!state.webSerialSupported) {
       elBrowserWarning.classList.add('visible');
@@ -749,6 +1126,47 @@
       elProgressDetail.textContent = detailText;
       elProgressDetail.classList.toggle('done', mode === 'done');
       elProgressDetail.classList.toggle('error', mode === 'error');
+
+      if (mode === 'done') {
+        elPostFlashActions.classList.add('visible');
+        elBtnPostRestore.style.display = state.cachedBackup ? '' : 'none';
+      } else {
+        elPostFlashActions.classList.remove('visible');
+      }
+    }
+
+    function setCfgStatus(msg, mode = '') {
+      if (!msg) {
+        elCfgStatus.classList.remove('visible', 'ok', 'err', 'busy');
+        elCfgStatus.textContent = '';
+        return;
+      }
+      elCfgStatus.textContent = msg;
+      elCfgStatus.classList.remove('ok', 'err', 'busy');
+      elCfgStatus.classList.add('visible');
+      if (mode) elCfgStatus.classList.add(mode);
+    }
+
+    function updateConfigButtons() {
+      const busy = state.flashing || state.configBusy || !state.webSerialSupported;
+      elBtnCfgBackup.disabled = busy;
+      elBtnCfgRestoreFile.disabled = busy;
+      elBtnCfgRestoreCached.disabled = busy;
+      elBtnCfgApply.disabled = busy;
+      elBtnPostRestore.disabled = busy;
+
+      if (state.cachedBackup) {
+        elBtnCfgRestoreCached.style.display = '';
+        elCachedBackupHint.style.display = '';
+        elCachedBackupHint.textContent = `Im Tab gemerkt: ${state.cachedBackup.filename} (bereit für 1-Klick-Restore)`;
+        if (elPostFlashActions.classList.contains('visible')) {
+          elBtnPostRestore.style.display = '';
+        }
+      } else {
+        elBtnCfgRestoreCached.style.display = 'none';
+        elCachedBackupHint.style.display = 'none';
+        elBtnPostRestore.style.display = 'none';
+      }
     }
 
     function showError(msg) {
@@ -938,6 +1356,7 @@
     function updateFlashButtonState() {
       const canFlash = Boolean(
         !state.flashing &&
+        !state.configBusy &&
         state.webSerialSupported &&
         getSelectedBoard() &&
         getSelectedRelease() &&
@@ -949,6 +1368,7 @@
       elChkErase.disabled = state.flashing;
       elReleaseSelect.disabled = state.flashing || state.releases.length === 0;
       elBtnRefresh.disabled = state.flashing;
+      updateConfigButtons();
     }
 
     async function downloadBinaryWithProgress(url, expectedSize) {
@@ -1171,9 +1591,319 @@
       updateFlashButtonState();
     });
 
+    // -----------------------------------------------------------------------
+    // USB-Serial Observer Config Protocol (115200 Baud)
+    // -----------------------------------------------------------------------
+    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    async function withObserverSerial(taskFn) {
+      let port = null;
+      let reader = null;
+      let writer = null;
+
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 115200 });
+        reader = port.readable.getReader();
+        writer = port.writable.getWriter();
+
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder();
+        let lineBuffer = '';
+
+        const sendLine = async (line) => {
+          await writer.write(encoder.encode(line + '\n'));
+        };
+
+        const readUntil = async (onLine, timeoutMs) => {
+          const deadline = Date.now() + timeoutMs;
+          while (true) {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
+              throw new Error('Zeitüberschreitung beim Warten auf Antwort vom Gerät (115200 Baud)');
+            }
+
+            let timerId;
+            const timeoutPromise = new Promise((_, reject) => {
+              timerId = setTimeout(() => {
+                reject(new Error('Zeitüberschreitung beim Warten auf Antwort vom Gerät'));
+              }, remaining);
+            });
+
+            let result;
+            try {
+              result = await Promise.race([reader.read(), timeoutPromise]);
+            } finally {
+              clearTimeout(timerId);
+            }
+
+            if (!result || result.done) {
+              throw new Error('Serielle Verbindung wurde unerwartet getrennt');
+            }
+
+            lineBuffer += decoder.decode(result.value, { stream: true });
+            const parts = lineBuffer.split(/\r?\n/);
+            lineBuffer = parts.pop() || '';
+
+            for (const rawLine of parts) {
+              const line = rawLine.trim();
+              if (!line) continue;
+              appendLog(`[serial] ${line}\n`);
+              const done = onLine(line);
+              if (done !== undefined) return done;
+            }
+          }
+        };
+
+        // Brief settle & flush newline
+        await delay(250);
+        await sendLine('');
+        await delay(100);
+
+        return await taskFn({ sendLine, readUntil });
+      } finally {
+        if (reader) {
+          try { await reader.cancel(); } catch (_) {}
+          try { reader.releaseLock(); } catch (_) {}
+        }
+        if (writer) {
+          try { writer.releaseLock(); } catch (_) {}
+        }
+        if (port) {
+          try { await port.close(); } catch (_) {}
+        }
+      }
+    }
+
+    function sanitizeFilenamePart(str) {
+      return String(str || 'device')
+        .trim()
+        .replace(/[^a-zA-Z0-9._-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || 'device';
+    }
+
+    function triggerJsonDownload(obj, filename) {
+      const blob = new Blob([JSON.stringify(obj, null, 2) + '\n'], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function backupConfigFromDevice() {
+      state.configBusy = true;
+      updateFlashButtonState();
+      setCfgStatus('Verbinde per USB-Serial (115200 Baud) und lese Konfiguration…', 'busy');
+      appendLog('\n[config] Sende CM_CFG_GET…\n');
+
+      try {
+        const parsed = await withObserverSerial(async ({ sendLine, readUntil }) => {
+          let capturing = false;
+          const jsonLines = [];
+
+          await sendLine('CM_CFG_GET');
+
+          const rawJson = await readUntil((line) => {
+            if (line === 'CM_CFG_BEGIN') {
+              capturing = true;
+              jsonLines.length = 0;
+              return undefined;
+            }
+            if (line === 'CM_CFG_END') {
+              if (!capturing) return undefined;
+              return jsonLines.join('\n');
+            }
+            if (capturing) {
+              jsonLines.push(line);
+            }
+            return undefined;
+          }, 8000);
+
+          return JSON.parse(rawJson);
+        });
+
+        const devName = sanitizeFilenamePart(
+          parsed.observer_name || parsed.name || parsed.device_name || 'device'
+        );
+        const filename = `observer-config-${devName}.json`;
+        state.cachedBackup = { data: parsed, filename };
+
+        triggerJsonDownload(parsed, filename);
+        setCfgStatus(
+          `Konfiguration erfolgreich gesichert (${filename}) und im Tab für 1-Klick-Restore gemerkt.`,
+          'ok'
+        );
+        appendLog(`[config] Backup gespeichert: ${filename}\n`);
+      } catch (err) {
+        if (err && err.name === 'NotFoundError') {
+          setCfgStatus('Abgebrochen: Kein serieller Port ausgewählt.', 'err');
+        } else {
+          const msg = err && err.message ? err.message : String(err);
+          setCfgStatus(
+            `Backup fehlgeschlagen: ${msg}. Prüfe, ob die Observer-Firmware läuft (nicht im Bootloader).`,
+            'err'
+          );
+          appendLog(`[config] FEHLER: ${msg}\n`);
+          elConsoleWrap.open = true;
+        }
+      } finally {
+        state.configBusy = false;
+        updateFlashButtonState();
+      }
+    }
+
+    async function writeConfigToDevice(configObj, successLabel) {
+      state.configBusy = true;
+      updateFlashButtonState();
+      setCfgStatus('Verbinde per USB-Serial (115200 Baud) und schreibe Konfiguration…', 'busy');
+      appendLog('\n[config] Sende CM_CFG_SET…\n');
+
+      try {
+        const serialized = JSON.stringify(configObj);
+        await withObserverSerial(async ({ sendLine, readUntil }) => {
+          await sendLine(`CM_CFG_SET ${serialized}`);
+
+          const reply = await readUntil((line) => {
+            if (/^CM_CFG_ERR|^ERR/i.test(line)) {
+              throw new Error(`Gerät meldet Fehler: ${line}`);
+            }
+            if (/^CM_CFG_OK|^OK\b|SAVED/i.test(line)) {
+              return line;
+            }
+            return undefined;
+          }, 7000);
+
+          appendLog(`[config] Bestätigt (${reply}), sende CM_REBOOT…\n`);
+          await sendLine('CM_REBOOT');
+          await delay(300);
+        });
+
+        setCfgStatus(`${successLabel} Das Gerät startet jetzt neu.`, 'ok');
+        appendLog('[config] Konfiguration geschrieben und Neustart ausgelöst.\n');
+      } catch (err) {
+        if (err && err.name === 'NotFoundError') {
+          setCfgStatus('Abgebrochen: Kein serieller Port ausgewählt.', 'err');
+        } else {
+          const msg = err && err.message ? err.message : String(err);
+          setCfgStatus(
+            `Schreiben fehlgeschlagen: ${msg}. Prüfe USB-Verbindung und ob die Firmware gestartet ist.`,
+            'err'
+          );
+          appendLog(`[config] FEHLER: ${msg}\n`);
+          elConsoleWrap.open = true;
+        }
+      } finally {
+        state.configBusy = false;
+        updateFlashButtonState();
+      }
+    }
+
+    async function handleRestoreFileSelected(e) {
+      const file = e.target.files && e.target.files[0];
+      elInputCfgFile.value = '';
+      if (!file) return;
+
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Ungültiges JSON-Format (Objekt erwartet)');
+        }
+        await writeConfigToDevice(parsed, `Config-Datei "${file.name}" erfolgreich eingespielt.`);
+      } catch (err) {
+        setCfgStatus(`Datei konnte nicht gelesen werden: ${err.message}`, 'err');
+      }
+    }
+
+    async function handleQuickSetupApply() {
+      const wifiSsid = elCfgSsid.value.trim();
+      const wifiPass = elCfgWifiPass.value;
+      const observerName = elCfgName.value.trim();
+      const iataCode = (elCfgIata.value.trim() || 'KLU').toUpperCase();
+      const ownerPubkey = elCfgOwnerKey.value.trim();
+      const mqttHost = elCfgMqttHost.value.trim() || 'mqtt.carinthiamesh.com';
+      const mqttPort = parseInt(elCfgMqttPort.value, 10) || 443;
+      const mqttProto = elCfgMqttProto.value;
+      const mqttUser = elCfgMqttUser.value.trim();
+      const mqttPass = elCfgMqttPass.value;
+
+      if (!wifiSsid) {
+        setCfgStatus('Bitte gib mindestens die WLAN SSID an.', 'err');
+        elCfgSsid.focus();
+        return;
+      }
+
+      const payload = {
+        wifi_ssid: wifiSsid,
+        wifi_pass: wifiPass,
+        iata_code: iataCode,
+        mqtt_host: mqttHost,
+        mqtt_port: mqttPort,
+        mqtt_use_wss: mqttProto === 'wss_verify' || mqttProto === 'wss_noverify',
+        mqtt_tls: mqttProto !== 'mqtt',
+        mqtt_verify_cert: mqttProto === 'wss_verify' || mqttProto === 'mqtts_verify',
+        mqtt_user: mqttUser,
+        mqtt_pass: mqttPass,
+      };
+
+      if (observerName) {
+        payload.observer_name = observerName;
+      }
+      if (ownerPubkey) {
+        payload.owner_pubkey = ownerPubkey;
+      }
+
+      await writeConfigToDevice(payload, 'Quick-Setup-Einstellungen erfolgreich aufs Gerät geschrieben.');
+    }
+
+    // Password visibility toggles
+    document.querySelectorAll('[data-toggle-pass]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.getAttribute('data-toggle-pass'));
+        if (!target) return;
+        const showing = target.type === 'text';
+        target.type = showing ? 'password' : 'text';
+        btn.textContent = showing ? 'Zeigen' : 'Verbergen';
+      });
+    });
+
+    elBtnPostSetup.addEventListener('click', () => {
+      elConfigSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => elCfgSsid.focus(), 350);
+    });
+
+    elBtnPostRestore.addEventListener('click', () => {
+      if (!state.cachedBackup) return;
+      elConfigSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      writeConfigToDevice(
+        state.cachedBackup.data,
+        `Gesicherte Config (${state.cachedBackup.filename}) wiederhergestellt.`
+      );
+    });
+
+    elBtnCfgBackup.addEventListener('click', backupConfigFromDevice);
+    elBtnCfgRestoreFile.addEventListener('click', () => elInputCfgFile.click());
+    elInputCfgFile.addEventListener('change', handleRestoreFileSelected);
+    elBtnCfgRestoreCached.addEventListener('click', () => {
+      if (!state.cachedBackup) return;
+      writeConfigToDevice(
+        state.cachedBackup.data,
+        `Gesicherte Config (${state.cachedBackup.filename}) wiederhergestellt.`
+      );
+    });
+    elBtnCfgApply.addEventListener('click', handleQuickSetupApply);
+
     elBtnRefresh.addEventListener('click', () => loadReleases(true));
     elBtnFlash.addEventListener('click', startFlash);
 
+    updateConfigButtons();
     loadReleases(false);
   </script>
 </body>
