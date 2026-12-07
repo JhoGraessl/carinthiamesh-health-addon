@@ -23,6 +23,8 @@ Die Standalone-Vorschau ist danach unter `http://localhost:3080/` erreichbar.
 | `MQTT_TOPIC` | `carinthiamesh/health/#` | Abonniertes Health-Topic |
 | `DB_PATH` | `./data/health.db` | Pfad zur SQLite-Datenbank (im Container `/app/data/health.db`) |
 | `RETENTION_DAYS` | `30` | Aufbewahrungsdauer für `repeater_history` in Tagen (täglicher Cleanup) |
+| `GITHUB_REPO` | *(leer)* | GitHub-Repository für den Web-Flasher (z. B. `deinuser/carinthiamesh-observer`) |
+| `GITHUB_TOKEN` | *(leer)* | Optionaler GitHub-Token für höheres API-Rate-Limit / private Repos |
 
 ## API-Endpunkte
 
@@ -30,6 +32,10 @@ Die Standalone-Vorschau ist danach unter `http://localhost:3080/` erreichbar.
 - `GET /api/health/node/:pubkey?hours=24` – `{ latest, history }` für einen Repeater (`hours`: `1`–`168`)
 - `GET /api/health/status` – Service- und MQTT-Status (u. a. für Docker Healthcheck)
 - `GET /addon/health-addon.js` – Frontend-Plugin (Vanilla JS, ohne Abhängigkeiten)
+- `GET /flasher` – Web-Flasher UI (`esp-web-tools`, Meshtastic-Style Board-Auswahl)
+- `GET /flasher/api/releases` – Gecachte GitHub-Releases (5 Min.) + Board-Mapping
+- `GET /flasher/api/manifest?board=<id>&tag=<tag>` – Dynamisches `esp-web-tools`-Manifest
+- `GET /flasher/api/download/:tag/:asset` – CORS-freier Binary-Download-Proxy von GitHub
 - `GET /` – Standalone-Vorschauseite für lokale Tests
 
 ## Nginx-Integration für `map.carinthiamesh.com`
@@ -55,6 +61,17 @@ Im `server { ... }`-Block von `map.carinthiamesh.com` ergänzen (Upstream ggf. a
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         add_header Cache-Control "no-cache";
+    }
+
+    # Web-Flasher (UI + API + Binary-Streaming)
+    location /flasher {
+        proxy_pass http://127.0.0.1:3080/flasher;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
     }
 ```
 

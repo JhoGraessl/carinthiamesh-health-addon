@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('stream');
 const express = require('express');
 const mqtt = require('mqtt');
 const Database = require('better-sqlite3');
@@ -17,6 +18,39 @@ const CONFIG = {
   mqttTopic: process.env.MQTT_TOPIC || 'carinthiamesh/health/#',
   dbPath: process.env.DB_PATH || './data/health.db',
   retentionDays: Math.max(1, parseInt(process.env.RETENTION_DAYS || '30', 10)),
+  githubRepo: (process.env.GITHUB_REPO || '').trim(),
+  githubToken: (process.env.GITHUB_TOKEN || '').trim(),
+};
+
+// ---------------------------------------------------------------------------
+// Web-Flasher Board Definitions (extensible)
+// ---------------------------------------------------------------------------
+const BOARDS = [
+  {
+    id: 'heltec_v3',
+    name: 'Heltec WiFi LoRa 32 V3',
+    chip: 'ESP32-S3',
+    manufacturer: 'Heltec',
+    features: 'OLED · Status-LED · ADC',
+    assetPattern: 'heltec_v3',
+    offset: 0,
+  },
+  {
+    id: 'xiao_esp32s3',
+    name: 'Seeed XIAO ESP32-S3',
+    chip: 'ESP32-S3',
+    manufacturer: 'Seeed',
+    features: 'Headless · Status-LED',
+    assetPattern: 'xiao_esp32s3',
+    offset: 0,
+  },
+];
+
+const FLASHER_CACHE_TTL_MS = 5 * 60 * 1000;
+let flasherReleasesCache = {
+  fetchedAt: 0,
+  releases: [],
+  assetIndex: new Map(), // `${tag}::${assetName}` -> { browser_download_url, api_url, size, name }
 };
 
 // ---------------------------------------------------------------------------
@@ -647,6 +681,248 @@ const previewHtmlPath = path.join(__dirname, 'public', 'index.html');
 app.get('/', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.sendFile(previewHtmlPath);
+});
+
+// ---------------------------------------------------------------------------
+// Web-Flasher Backend (/flasher & /flasher/api/*)
+// ---------------------------------------------------------------------------
+function matchBoardAsset(binAssets, board) {
+  const pattern = String(board.assetPattern || '').toLowerCase();
+  const matches = binAssets.filter((a) => a.name.toLowerCase().includes(pattern));
+  if (matches.length === 0) return null;
+  // Prefer merged/factory full flash images if multiple .bin assets match
+  const preferred = matches.find((a) => /merged|factory|full/i.test(a.name));
+  return preferred || matches[0];
+}
+
+async function getFlasherReleases(forceRefresh = false) {
+  if (!CONFIG.githubRepo) {
+    const err = new Error('GITHUB_REPO ist nicht konfiguriert');
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const now = Date.now();
+  if (
+    !forceRefresh &&
+    flasherReleasesCache.fetchedAt > 0 &&
+    now - flasherReleasesCache.fetchedAt < FLASHER_CACHE_TTL_MS
+  ) {
+    return flasherReleasesCache;
+  }
+
+  const apiUrl = `https://api.github.com/repos/${CONFIG.githubRepo}/releases?per_page=10`;
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'carinthiamesh-health-addon',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+  if (CONFIG.githubToken) {
+    headers.Authorization = `Bearer ${CONFIG.githubToken}`;
+  }
+
+  const response = await fetch(apiUrl, { headers });
+  if (!response.ok) {
+    // Fall back to stale cache if available
+    if (flasherReleasesCache.fetchedAt > 0 && flasherReleasesCache.releases.length > 0) {
+      console.warn(
+        `[flasher] GitHub API HTTP ${response.status}, serving stale cache`
+      );
+      return flasherReleasesCache;
+    }
+    const err = new Error(`GitHub API Fehler (HTTP ${response.status})`);
+    err.statusCode = response.status === 404 ? 404 : 502;
+    throw err;
+  }
+
+  const rawReleases = await response.json();
+  const assetIndex = new Map();
+
+  const releases = (Array.isArray(rawReleases) ? rawReleases : [])
+    .filter((rel) => rel && !rel.draft && rel.tag_name)
+    .slice(0, 10)
+    .map((rel) => {
+      const binAssets = (Array.isArray(rel.assets) ? rel.assets : []).filter(
+        (a) => a && typeof a.name === 'string' && a.name.toLowerCase().endsWith('.bin')
+      );
+
+      const mappedAssets = {};
+      for (const board of BOARDS) {
+        const matched = matchBoardAsset(binAssets, board);
+        if (matched) {
+          mappedAssets[board.id] = {
+            name: matched.name,
+            size: matched.size || 0,
+            download_path: `/flasher/api/download/${encodeURIComponent(rel.tag_name)}/${encodeURIComponent(matched.name)}`,
+          };
+          assetIndex.set(`${rel.tag_name}::${matched.name}`, {
+            name: matched.name,
+            size: matched.size || 0,
+            browser_download_url: matched.browser_download_url,
+            api_url: matched.url,
+          });
+        }
+      }
+
+      return {
+        tag: rel.tag_name,
+        name: rel.name || rel.tag_name,
+        published_at: rel.published_at || rel.created_at || null,
+        prerelease: Boolean(rel.prerelease),
+        html_url: rel.html_url || null,
+        body: rel.body || '',
+        assets: mappedAssets,
+      };
+    });
+
+  flasherReleasesCache = {
+    fetchedAt: now,
+    releases,
+    assetIndex,
+  };
+  return flasherReleasesCache;
+}
+
+// GET /flasher -> Serve Web-Flasher UI
+const flasherHtmlPath = path.join(__dirname, 'public', 'flasher.html');
+app.get('/flasher', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(flasherHtmlPath);
+});
+
+// GET /flasher/api/releases -> { boards, releases }
+app.get('/flasher/api/releases', async (req, res) => {
+  try {
+    const force = req.query.refresh === '1';
+    const cache = await getFlasherReleases(force);
+    return res.json({
+      repo: CONFIG.githubRepo,
+      boards: BOARDS,
+      releases: cache.releases,
+    });
+  } catch (err) {
+    console.error('[flasher] Error fetching releases:', err.message);
+    return res.status(err.statusCode || 500).json({
+      error: err.message,
+      repo: CONFIG.githubRepo,
+      boards: BOARDS,
+      releases: [],
+    });
+  }
+});
+
+// GET /flasher/api/manifest?board=<id>&tag=<tag> -> Dynamic esp-web-tools manifest
+app.get('/flasher/api/manifest', async (req, res) => {
+  try {
+    const boardId = String(req.query.board || '').trim();
+    const tag = String(req.query.tag || '').trim();
+
+    const board = BOARDS.find((b) => b.id === boardId);
+    if (!board) {
+      return res.status(400).json({ error: 'Unbekanntes Board' });
+    }
+    if (!tag) {
+      return res.status(400).json({ error: 'Release-Tag fehlt' });
+    }
+
+    const cache = await getFlasherReleases(false);
+    const release = cache.releases.find((r) => r.tag === tag);
+    if (!release) {
+      return res.status(404).json({ error: 'Release nicht gefunden' });
+    }
+
+    const asset = release.assets[board.id];
+    if (!asset) {
+      return res.status(404).json({
+        error: `Kein Firmware-Asset für ${board.name} in ${tag} gefunden`,
+      });
+    }
+
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.json({
+      name: `CarinthiaMesh Observer (${board.name})`,
+      version: release.tag,
+      new_install_prompt_erase: true,
+      builds: [
+        {
+          chipFamily: board.chip,
+          parts: [
+            {
+              path: `/flasher/api/download/${encodeURIComponent(release.tag)}/${encodeURIComponent(asset.name)}`,
+              offset: board.offset || 0,
+            },
+          ],
+        },
+      ],
+    });
+  } catch (err) {
+    console.error('[flasher] Error building manifest:', err.message);
+    return res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+// GET /flasher/api/download/:tag/:asset -> Proxy & stream .bin from GitHub (solves CORS)
+app.get('/flasher/api/download/:tag/:asset', async (req, res) => {
+  try {
+    const tag = String(req.params.tag || '').trim();
+    const assetName = String(req.params.asset || '').trim();
+
+    const cache = await getFlasherReleases(false);
+    const entry = cache.assetIndex.get(`${tag}::${assetName}`);
+    if (!entry) {
+      return res.status(404).json({ error: 'Asset nicht im gecachten Release gefunden' });
+    }
+
+    const useApiUrl = Boolean(CONFIG.githubToken && entry.api_url);
+    const targetUrl = useApiUrl ? entry.api_url : entry.browser_download_url;
+    const headers = {
+      'User-Agent': 'carinthiamesh-health-addon',
+      Accept: 'application/octet-stream',
+    };
+    if (useApiUrl) {
+      headers.Authorization = `Bearer ${CONFIG.githubToken}`;
+    }
+
+    const upstream = await fetch(targetUrl, {
+      headers,
+      redirect: 'follow',
+    });
+
+    if (!upstream.ok || !upstream.body) {
+      return res.status(502).json({
+        error: `Download von GitHub fehlgeschlagen (HTTP ${upstream.status})`,
+      });
+    }
+
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${entry.name.replace(/"/g, '')}"`
+    );
+    const contentLength = upstream.headers.get('content-length') || (entry.size ? String(entry.size) : null);
+    if (contentLength) {
+      res.setHeader('Content-Length', contentLength);
+    }
+    res.setHeader('Cache-Control', 'public, max-age=300');
+
+    const nodeStream = Readable.fromWeb(upstream.body);
+    nodeStream.on('error', (streamErr) => {
+      console.error('[flasher] Stream error:', streamErr.message);
+      if (!res.headersSent) {
+        res.status(502).end();
+      } else {
+        res.end();
+      }
+    });
+    return nodeStream.pipe(res);
+  } catch (err) {
+    console.error('[flasher] Download proxy error:', err.message);
+    if (!res.headersSent) {
+      return res.status(err.statusCode || 500).json({ error: err.message });
+    }
+    return res.end();
+  }
 });
 
 const server = app.listen(CONFIG.port, () => {

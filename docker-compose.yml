@@ -13,5 +13,7 @@ services:
       MQTT_TOPIC: ${MQTT_TOPIC:-carinthiamesh/health/#}
       DB_PATH: /app/data/health.db
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
+      GITHUB_REPO: ${GITHUB_REPO:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       - ./data:/app/data
