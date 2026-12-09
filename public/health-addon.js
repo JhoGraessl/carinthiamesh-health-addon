@@ -309,8 +309,8 @@
       box-shadow: 0 0 6px rgba(250, 204, 21, 0.5);
     }
     .cmh-dot-offline {
-      background: var(--cmh-red);
-      box-shadow: 0 0 6px rgba(248, 113, 113, 0.45);
+      background: #94a3b8;
+      box-shadow: none;
     }
     .cmh-status-sub {
       font-size: 0.78em;
@@ -321,6 +321,7 @@
     .cmh-c-green { color: var(--cmh-green); }
     .cmh-c-yellow { color: var(--cmh-yellow); }
     .cmh-c-red { color: var(--cmh-red); }
+    .cmh-c-unreachable { color: #94a3b8; }
     .cmh-c-accent { color: var(--cmh-accent); }
     .cmh-c-muted { color: var(--cmh-muted); }
 
@@ -703,10 +704,11 @@
     }
     return {
       state: 'offline',
-      label: 'Offline',
-      colorClass: 'cmh-c-red',
+      label: 'Nicht erreichbar',
+      colorClass: 'cmh-c-unreachable',
       dotClass: 'cmh-dot-offline',
       subText: '',
+      tooltip: 'Kein direkter Health-Check möglich (Repeater kann auf der Map trotzdem aktiv sein)',
       rank: 0,
     };
   }
@@ -714,10 +716,11 @@
   function renderStatusHtml(row, inlineStyle) {
     const info = getHealthStatus(row);
     const styleAttr = inlineStyle ? ` style="${inlineStyle}"` : '';
+    const titleAttr = info.tooltip ? ` title="${escHtml(info.tooltip)}"` : '';
     const subHtml = info.subText
       ? `<span class="cmh-status-sub">(${escHtml(info.subText)})</span>`
       : '';
-    return `<span class="cmh-status ${info.colorClass}"${styleAttr}><span class="cmh-dot ${info.dotClass}"></span>${escHtml(info.label)}${subHtml}</span>`;
+    return `<span class="cmh-status ${info.colorClass}"${styleAttr}${titleAttr}><span class="cmh-dot ${info.dotClass}"></span>${escHtml(info.label)}${subHtml}</span>`;
   }
 
   function getObserverDisplay(latest) {

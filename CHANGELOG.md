@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.1 (2026-12-10)
+
+### Health-Addon
+- Status-Label `Offline` überall (`#/health`, Detailansicht, `#/nodes/<pubkey>`, `#/analytics`) durch `Nicht erreichbar` ersetzt (inkl. Tooltip-Hinweis).
+- Status-Farbe für `Nicht erreichbar` von Alarm-Rot auf ruhiges neutrales Grau (`#94a3b8`) umgestellt.
+
 ## v1.1.0 (2026-12-09)
 
 ### Web-Flasher (`/flasher`)
