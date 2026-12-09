@@ -1,0 +1,19 @@
+# Changelog
+
+## v1.1.0 (2026-12-09)
+
+### Web-Flasher (`/flasher`)
+- Umbau von `esp-web-tools` auf direktes `esptool-js@0.5.4` im CarinthiaMesh Dark-Design (kein weißes Modal mehr).
+- Explizite 8-MB-ESP32-S3-Flash-Konfiguration (`flashSize: '8MB'`, `compress: true`, Byte-für-Byte Latin-1-Konvertierung) inkl. eingebauter RFC-1321-MD5-Verifikation (`calculateMD5Hash`).
+- Explizite CP2102-Hard-Reset-Sequenz (`DTR`/`RTS`) vor dem Schließen des Ports für zuverlässigen Normal-Boot am Heltec V3 (mit Fallback auf `esptool-js` Hard-Reset für USB-CDC-Boards wie XIAO ESP32-S3) sowie 2500 ms Boot-Wartezeit.
+- Fortschrittsanzeige ab >95 % mit klarem Hinweis für das 8-MB-Padding / LittleFS-Dateisystem.
+- USB-Serial Config Backup/Restore (`CM_CFG_GET`, `CM_CFG_SET`, `CM_REBOOT` bei 115200 Baud) & Quick-Setup (inkl. CarinthiaMesh-MQTT-Defaults, Boot-Erkennung, 3× Auto-Retry bei Timeout und zuverlässigem USB-Auswahldialog).
+
+### Health-Addon & CoreScope-Integration
+- `Health`-Tab in der Desktop-Navbar direkt rechts neben `Nodes` positioniert und zusätzlich im mobilen „More“-Menü (per `MutationObserver` inkl. Pulse-Icon) integriert.
+- Smoothe Verlaufslinien in allen SVG-Charts (monotone kubische Bézier-Kurven ohne Overshooting).
+- `30d`-Ansicht (`hours=720`) mit Backend-Downsampling (`<= 240` Punkte) und erhöhter DB-Retention (`RETENTION_DAYS >= 35`).
+- 3-Stufen-Status (`online`, `uncertain`, `offline` über `consecutive_misses`), `observer_name`-Unterstützung, aufgeräumter `#/health/<pubkey>`-Header, Browser-Tab-Titel-Guard und kompakte Health-Zeilen in der `#/nodes/<pubkey>`-Detailtabelle.
+
+## v1.0.0 (2026-12-06)
+- Initiales Release: MQTT-Ingest + SQLite (WAL-Mode), REST-API, CoreScope-Frontend-Plugin (`public/health-addon.js`), Docker-Setup und Nginx-Integration.

@@ -22,17 +22,17 @@ Die Standalone-Vorschau ist danach unter `http://localhost:3080/` erreichbar.
 | `MQTT_PASS` | *(leer)* | Optionales MQTT-Passwort |
 | `MQTT_TOPIC` | `carinthiamesh/health/#` | Abonniertes Health-Topic |
 | `DB_PATH` | `./data/health.db` | Pfad zur SQLite-Datenbank (im Container `/app/data/health.db`) |
-| `RETENTION_DAYS` | `30` | Aufbewahrungsdauer für `repeater_history` in Tagen (täglicher Cleanup) |
+| `RETENTION_DAYS` | `35` | Aufbewahrungsdauer für `repeater_history` in Tagen (mind. 35 Tage für die `30d`-Ansicht, täglicher Cleanup) |
 | `GITHUB_REPO` | *(leer)* | GitHub-Repository für den Web-Flasher (z. B. `deinuser/carinthiamesh-observer`) |
 | `GITHUB_TOKEN` | *(leer)* | Optionaler GitHub-Token für höheres API-Rate-Limit / private Repos |
 
 ## API-Endpunkte
 
 - `GET /api/health/repeaters` – Alle Repeater aus `repeater_latest` (sortiert nach Name)
-- `GET /api/health/node/:pubkey?hours=24` – `{ latest, history }` für einen Repeater (`hours`: `1`–`168`)
-- `GET /api/health/status` – Service- und MQTT-Status (u. a. für Docker Healthcheck)
+- `GET /api/health/node/:pubkey?hours=24` – `{ latest, history }` für einen Repeater (`hours`: `1`–`720` / bis `30d` inkl. Downsampling)
+- `GET /api/health/status` – Service-, Versions- und MQTT-Status (u. a. für Docker Healthcheck)
 - `GET /addon/health-addon.js` – Frontend-Plugin (Vanilla JS, ohne Abhängigkeiten)
-- `GET /flasher` – Web-Flasher UI (`esp-web-tools`, Meshtastic-Style Board-Auswahl)
+- `GET /flasher` – Web-Flasher UI (`esptool-js@0.5.4`, USB-Serial Config Backup/Restore & Quick-Setup)
 - `GET /flasher/api/releases` – Gecachte GitHub-Releases (5 Min.) + Board-Mapping
 - `GET /flasher/api/manifest?board=<id>&tag=<tag>` – Dynamisches `esp-web-tools`-Manifest
 - `GET /flasher/api/download/:tag/:asset` – CORS-freier Binary-Download-Proxy von GitHub

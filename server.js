@@ -6,6 +6,7 @@ const { Readable } = require('stream');
 const express = require('express');
 const mqtt = require('mqtt');
 const Database = require('better-sqlite3');
+const { version: APP_VERSION } = require('./package.json');
 
 // ---------------------------------------------------------------------------
 // Configuration via Environment Variables
@@ -604,6 +605,7 @@ app.get('/api/health/status', (req, res) => {
   const row = stmtCountRepeaters.get();
   res.json({
     ok: true,
+    version: APP_VERSION,
     mqtt_connected: mqttConnected,
     repeaters_count: row ? row.count : 0,
     uptime_s: Math.floor(process.uptime()),

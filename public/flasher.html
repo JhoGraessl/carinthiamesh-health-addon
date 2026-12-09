@@ -1015,6 +1015,7 @@
       releases: [],
       selectedBoardId: null,
       selectedTag: null,
+      selectedPort: null,
       flashing: false,
       configBusy: false,
       cachedBackup: null, // { data, filename }
@@ -1526,6 +1527,7 @@
         appendLog(`[flasher] Baudrate: ${baudrate}, Full Erase: ${fullErase ? 'Ja' : 'Nein'}, Compress: Ja\n`);
 
         const port = await navigator.serial.requestPort();
+        state.selectedPort = port;
         transport = new Transport(port, true);
 
         const terminal = {
@@ -1583,21 +1585,69 @@
           calculateMD5Hash: (image) => md5BinaryString(image),
           reportProgress: (_fileIndex, written, total) => {
             const pct = total > 0 ? Math.min(100, (written / total) * 100) : 0;
+            const statusText =
+              pct > 95
+                ? 'Schreibe Flash-Zwischenbereich & Dateisystem (LittleFS) – das dauert kurz…'
+                : 'Flashe…';
             setProgress(
-              'Flashe…',
+              statusText,
               pct,
               `${formatBytes(written)} / ${formatBytes(total)} geschrieben (komprimiert)`
             );
           },
         });
 
+        // Explicit CP2102 hard-reset sequence BEFORE closing port (prevents Heltec V3 staying in bootloader)
+        const serialPort = (transport && transport.device) || port;
         setProgress('Neustart…', 100, 'Führe Hard-Reset durch…');
         appendLog('[flasher] Flash & MD5-Prüfung abgeschlossen, führe Hard-Reset aus…\n');
-        if (typeof loader.after === 'function') {
-          await loader.after('hard_reset');
-        } else if (typeof loader.hardReset === 'function') {
-          await loader.hardReset();
+
+        let resetOk = false;
+        if (serialPort && typeof serialPort.setSignals === 'function') {
+          try {
+            await serialPort.setSignals({ dataTerminalReady: false, requestToSend: false });
+            await sleep(100);
+            await serialPort.setSignals({ dataTerminalReady: false, requestToSend: true });
+            await sleep(250);
+            await serialPort.setSignals({ dataTerminalReady: false, requestToSend: false });
+            await sleep(200);
+            resetOk = true;
+            appendLog('[flasher] CP2102-Reset-Sequenz (EN LOW → HIGH) abgeschlossen.\n');
+          } catch (sigErr) {
+            appendLog(
+              `[flasher] setSignals fehlgeschlagen (${sigErr && sigErr.message ? sigErr.message : sigErr}), nutze Fallback-Reset…\n`
+            );
+          }
         }
+
+        if (!resetOk) {
+          try {
+            if (typeof loader.after === 'function') {
+              await loader.after('hard_reset');
+            } else if (typeof loader.hardReset === 'function') {
+              await loader.hardReset();
+            }
+            appendLog('[flasher] Fallback Hard-Reset ausgeführt (bei USB-CDC ggf. kurz RESET am Board drücken).\n');
+          } catch (rstErr) {
+            appendLog(
+              `[flasher] Hinweis: Automatischer Reset nicht möglich (${rstErr && rstErr.message ? rstErr.message : rstErr}) – bitte kurz RESET am Board drücken.\n`
+            );
+          }
+        }
+
+        if (transport) {
+          try {
+            await transport.disconnect();
+            appendLog('[flasher] Serieller Port geschlossen.\n');
+          } catch (_) {
+            // ignore disconnect errors
+          }
+          transport = null;
+        }
+
+        setProgress('Neustart…', 100, 'Warte auf Neustart der Firmware…');
+        appendLog('[flasher] Warte 2500 ms auf Neustart der Firmware…\n');
+        await sleep(2500);
 
         setProgress(
           'Fertig',
@@ -1695,9 +1745,40 @@
     // -----------------------------------------------------------------------
     // USB-Serial Observer Config Protocol (115200 Baud)
     // -----------------------------------------------------------------------
-    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const delay = sleep;
     const BOOT_START_RE = /ESP-ROM:|rst:0x|boot:0x|\[LORA\]|\[BOOT\]|\[SYS\]\s+Start/i;
     const SETUP_DONE_RE = /\[SYS\]\s*Setup abgeschlossen\./i;
+
+    async function ensureSerialPortFromClick() {
+      if (!state.selectedPort) {
+        state.selectedPort = await navigator.serial.requestPort();
+      }
+      return state.selectedPort;
+    }
+
+    async function openSerialPortWithFallback() {
+      let port = state.selectedPort;
+      if (!port) {
+        port = await navigator.serial.requestPort();
+        state.selectedPort = port;
+      }
+
+      try {
+        await port.open({ baudRate: 115200 });
+        return port;
+      } catch (openErr) {
+        appendLog(
+          `[config] Gespeicherter Port konnte nicht geöffnet werden (${openErr && openErr.message ? openErr.message : openErr}) – öffne USB-Auswahl…\n`
+        );
+        state.selectedPort = null;
+        try { await port.close(); } catch (_) {}
+        const freshPort = await navigator.serial.requestPort();
+        state.selectedPort = freshPort;
+        await freshPort.open({ baudRate: 115200 });
+        return freshPort;
+      }
+    }
 
     async function withObserverSerial(taskFn) {
       let port = null;
@@ -1706,11 +1787,11 @@
       let pumpStopped = false;
 
       try {
-        port = await navigator.serial.requestPort();
-        await port.open({ baudRate: 115200 });
+        port = await openSerialPortWithFallback();
 
+        // Keep DTR & RTS LOW so opening the config port does not trigger a new reset
         try {
-          await port.setSignals({ dataTerminalReady: true, requestToSend: false });
+          await port.setSignals({ dataTerminalReady: false, requestToSend: false });
         } catch (_) {
           // Some USB-UART adapters do not support setSignals
         }
@@ -1827,39 +1908,56 @@
 
         // Flush newline before issuing command
         await sendLine('');
-        await delay(80);
+        await sleep(80);
 
-        // Helper that sends a command and automatically retries once if a late reboot finishes
-        const sendAndRead = async (commandLine, onLine, timeoutMs, onRetryReset) => {
-          let retried = false;
-          await sendLine(commandLine);
-
-          const deadline = Date.now() + timeoutMs;
-          while (true) {
-            const remaining = deadline - Date.now();
-            if (remaining <= 0) {
-              throw new Error('Zeitüberschreitung beim Warten auf Antwort vom Gerät (115200 Baud)');
-            }
-
-            const evt = await nextLine(remaining);
-            if (evt.timeout) {
-              throw new Error('Zeitüberschreitung beim Warten auf Antwort vom Gerät (115200 Baud)');
-            }
-            if (evt.done) {
-              throw evt.error || new Error('Serielle Verbindung wurde unerwartet getrennt');
-            }
-
-            if (SETUP_DONE_RE.test(evt.line) && !retried) {
-              retried = true;
-              appendLog('[config] Später Neustart erkannt – sende Befehl automatisch erneut…\n');
+        // Sends command with automatic retry up to 3x (1000 ms pause) on timeout + late-reboot retry
+        const sendAndRead = async (commandLine, onLine, attemptTimeoutMs, onRetryReset, maxRetries = 3) => {
+          for (let attempt = 1; attempt <= maxRetries; attempt++) {
+            if (attempt > 1) {
+              appendLog(`[config] Keine Antwort – Versuch ${attempt}/${maxRetries} nach 1000 ms…\n`);
               if (typeof onRetryReset === 'function') onRetryReset();
-              await delay(120);
-              await sendLine(commandLine);
-              continue;
+              await sleep(1000);
             }
 
-            const result = onLine(evt.line);
-            if (result !== undefined) return result;
+            let lateRebootRetried = false;
+            await sendLine(commandLine);
+
+            const deadline = Date.now() + attemptTimeoutMs;
+            let timedOut = false;
+            while (true) {
+              const remaining = deadline - Date.now();
+              if (remaining <= 0) {
+                timedOut = true;
+                break;
+              }
+
+              const evt = await nextLine(remaining);
+              if (evt.timeout) {
+                timedOut = true;
+                break;
+              }
+              if (evt.done) {
+                throw evt.error || new Error('Serielle Verbindung wurde unerwartet getrennt');
+              }
+
+              if (SETUP_DONE_RE.test(evt.line) && !lateRebootRetried) {
+                lateRebootRetried = true;
+                appendLog('[config] Später Neustart erkannt – sende Befehl automatisch erneut…\n');
+                if (typeof onRetryReset === 'function') onRetryReset();
+                await sleep(120);
+                await sendLine(commandLine);
+                continue;
+              }
+
+              const result = onLine(evt.line);
+              if (result !== undefined) return result;
+            }
+
+            if (timedOut && attempt === maxRetries) {
+              throw new Error(
+                `Zeitüberschreitung nach ${maxRetries} Versuchen (115200 Baud)`
+              );
+            }
           }
         };
 
@@ -1912,6 +2010,7 @@
       appendLog('\n[config] Starte CM_CFG_GET…\n');
 
       try {
+        await ensureSerialPortFromClick();
         const parsed = await withObserverSerial(async ({ sendAndRead }) => {
           let capturing = false;
           const jsonLines = [];
@@ -1933,11 +2032,12 @@
               }
               return undefined;
             },
-            10000,
+            4000,
             () => {
               capturing = false;
               jsonLines.length = 0;
-            }
+            },
+            3
           );
 
           return JSON.parse(rawJson);
@@ -1980,6 +2080,7 @@
       appendLog('\n[config] Starte CM_CFG_SET…\n');
 
       try {
+        await ensureSerialPortFromClick();
         const serialized = JSON.stringify(configObj);
         await withObserverSerial(async ({ sendLine, sendAndRead }) => {
           const reply = await sendAndRead(
@@ -1993,12 +2094,14 @@
               }
               return undefined;
             },
-            10000
+            4000,
+            null,
+            3
           );
 
           appendLog(`[config] Bestätigt (${reply}), sende CM_REBOOT…\n`);
           await sendLine('CM_REBOOT');
-          await delay(300);
+          await sleep(300);
         });
 
         setCfgStatus(`${successLabel} Das Gerät startet jetzt neu.`, 'ok');
