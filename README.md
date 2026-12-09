@@ -1,48 +1,91 @@
-# carinthiamesh-health-addon
+# CarinthiaMesh Health Addon & Web-Flasher
 
-Eigenständiges CoreScope-Addon für **CarinthiaMesh** (`map.carinthiamesh.com`), das Repeater-Health-Checks per MQTT einsammelt, in SQLite (WAL-Mode) historisiert und als update-sicheres Vanilla-JS-Plugin direkt in die CoreScope-Oberfläche integriert.
+Eigenständiges, update-sicheres **CoreScope-Addon** (Node.js, Express, SQLite im WAL-Mode, Docker) für [map.carinthiamesh.com](https://map.carinthiamesh.com). Es sammelt Repeater-Health-Daten per MQTT, speichert Verlaufsdaten lokal in SQLite, integriert ein natives Dark-Theme-Dashboard direkt in CoreScope und stellt unter `/flasher` einen Browser-basierten Web-Serial-Flasher bereit.
 
-## Schnellstart (Docker)
+> **Ökosystem – zugehörige Firmware:** [**JhoGraessl/carinthiamesh-observer**](https://github.com/JhoGraessl/carinthiamesh-observer)  
+> Die **CarinthiaMesh Observer**-Nodes (ESP32-S3 + SX1262) fragen MeshCore-Repeater periodisch ab und senden Status-, Telemetrie- und Owner-Daten per MQTT. Dieses Addon empfängt und historisiert genau diese Daten für das Health-Dashboard in CoreScope und liefert gleichzeitig den Web-Flasher, um neue Observer-Nodes direkt im Browser zu flashen und einzurichten.
+
+---
+
+## Features
+
+### Health-Dashboard (CoreScope-Plugin)
+- **Übersicht (`#/health`) & Detailansicht (`#/health/<pubkey>`):** Kompakte, sortier- und filterbare Repeater-Tabelle mit Akku (`mV` / `%`), Uptime, Temperatur, Noise Floor, Duty Cycle (`TX / RX`), RTT/Signal, Owner Info und Flood/Direct-Paketstatistik.
+- **Smoothe Verlaufs-Charts (`24h` / `7d` / `30d`):** Reine SVG-Charts ohne externe Chart-Libraries mit geglätteten Verlaufslinien (monotone kubische Kurven ohne Overshooting), interaktivem Hover-Tooltip und Backend-Downsampling für flüssige 30-Tage-Ansichten.
+- **Fehlversuch-Toleranz:** 3-stufiger Status (`Online` / `Unsicher` / `Nicht erreichbar`), sodass einzelne verpasste Funk-Abfragen keinen Fehlalarm auslösen und letzte bekannte Messwerte erhalten bleiben.
+- **Nahtlose CoreScope-Integration:** Reines Vanilla JS im CarinthiaMesh Dark-Theme – bindet den `Health`-Tab in der Desktop-Navbar (direkt neben `Nodes`) sowie im mobilen „More“-Menü ein und ergänzt kompakte Health-Werte in `#/nodes/<pubkey>` und `#/analytics`.
+
+### Web-Flasher (`/flasher`)
+- **Direktes Flashen im Browser (Web Serial):** Nutzt direktes `esptool-js` (Chrome / Edge Desktop) mit 8-MB-ESP32-S3-Konfiguration, `zlib`-Kompression, MD5-Verifikation und automatischer CP2102-Hard-Reset-Sequenz.
+- **GitHub-Release-Proxy:** Lädt Releases direkt aus dem konfigurierten Firmware-Repository (5-Min.-Cache) und streamt `.bin`-Dateien CORS-frei inkl. `Content-Length`-Fortschrittsanzeige.
+- **Quick-Setup über USB-Serial (115200 Baud):** Direkt nach dem Flashen oder jederzeit eigenständig WLAN, Observer-Name, IATA-Code, Owner Public Key und MQTT-Einstellungen per `CM_CFG_SET` + `CM_REBOOT` aufs Gerät schreiben.
+- **Config Backup & Restore (`.json`):** Bestehende Geräte-Konfiguration inkl. Keys vor einem Update per `CM_CFG_GET` sichern und mit einem Klick wiederherstellen.
+
+---
+
+## Hardware-Hinweis
+
+- **`Heltec WiFi LoRa 32 V3` (ESP32-S3 + SX1262):** ✅ Aktiv getestet (Web-Flasher, CP2102-Reset & USB-Serial-Config).
+- **Weitere Firmware-Targets** (z. B. `Seeed XIAO ESP32-S3`): ⚠️ Experimentell / ungetestet – vorbereitet im Board-Register, Community-Feedback erwünscht.
+
+---
+
+## Deployment & Betrieb (Docker Compose)
+
+### 1. Einrichtung & Start
 
 ```bash
+git clone https://github.com/JhoGraessl/carinthiamesh-health-addon.git
+cd carinthiamesh-health-addon
 cp .env.example .env
-# Optional: MQTT_USER / MQTT_PASS in .env anpassen
+# .env mit eigenem MQTT-Broker, Zugangsdaten und GITHUB_REPO ausfüllen
 docker compose up -d --build
 ```
 
-Die Standalone-Vorschau ist danach unter `http://localhost:3080/` erreichbar.
+Der Container lauscht standardmäßig auf Port `3080` und persistiert die SQLite-Datenbank unter `./data:/app/data`.
 
-## Umgebungsvariablen
+### 2. Umgebungsvariablen (`.env`)
 
 | Variable | Default | Beschreibung |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | `PORT` | `3080` | HTTP-Port des Express-Servers |
-| `MQTT_URL` | `mqtt://10.110.100.121:1883` | MQTT-Broker-URL |
+| `MQTT_URL` | `mqtt://mqtt-broker:1883` | URL des MQTT-Brokers (`mqtt://` oder `mqtts://`) |
 | `MQTT_USER` | *(leer)* | Optionaler MQTT-Benutzername |
 | `MQTT_PASS` | *(leer)* | Optionales MQTT-Passwort |
-| `MQTT_TOPIC` | `carinthiamesh/health/#` | Abonniertes Health-Topic |
-| `DB_PATH` | `./data/health.db` | Pfad zur SQLite-Datenbank (im Container `/app/data/health.db`) |
-| `RETENTION_DAYS` | `35` | Aufbewahrungsdauer für `repeater_history` in Tagen (mind. 35 Tage für die `30d`-Ansicht, täglicher Cleanup) |
-| `GITHUB_REPO` | *(leer)* | GitHub-Repository für den Web-Flasher (z. B. `deinuser/carinthiamesh-observer`) |
-| `GITHUB_TOKEN` | *(leer)* | Optionaler GitHub-Token für höheres API-Rate-Limit / private Repos |
+| `MQTT_TOPIC` | `carinthiamesh/health/#` | Abonniertes MQTT-Topic für Repeater-Health-Payloads |
+| `DB_PATH` | `/app/data/health.db` | Pfad zur SQLite-Datenbank (WAL-Mode) |
+| `RETENTION_DAYS` | `35` | Aufbewahrungsdauer für `repeater_history` in Tagen (mind. 35 Tage für die `30d`-Ansicht) |
+| `GITHUB_REPO` | *(leer)* | GitHub-Repository für den Web-Flasher (z. B. `JhoGraessl/carinthiamesh-observer`) |
+| `GITHUB_TOKEN` | *(leer)* | Optionaler GitHub-Token für höheres API-Rate-Limit |
+
+### 3. Update im laufenden Betrieb
+
+```bash
+git pull
+docker compose up -d --build
+docker compose ps
+```
+
+---
 
 ## API-Endpunkte
 
-- `GET /api/health/repeaters` – Alle Repeater aus `repeater_latest` (sortiert nach Name)
-- `GET /api/health/node/:pubkey?hours=24` – `{ latest, history }` für einen Repeater (`hours`: `1`–`720` / bis `30d` inkl. Downsampling)
-- `GET /api/health/status` – Service-, Versions- und MQTT-Status (u. a. für Docker Healthcheck)
-- `GET /addon/health-addon.js` – Frontend-Plugin (Vanilla JS, ohne Abhängigkeiten)
-- `GET /flasher` – Web-Flasher UI (`esptool-js@0.5.4`, USB-Serial Config Backup/Restore & Quick-Setup)
-- `GET /flasher/api/releases` – Gecachte GitHub-Releases (5 Min.) + Board-Mapping
-- `GET /flasher/api/manifest?board=<id>&tag=<tag>` – Dynamisches `esp-web-tools`-Manifest
-- `GET /flasher/api/download/:tag/:asset` – CORS-freier Binary-Download-Proxy von GitHub
-- `GET /` – Standalone-Vorschauseite für lokale Tests
+| Endpoint | Beschreibung |
+| :--- | :--- |
+| `GET /api/health/repeaters` | Alle Repeater aus `repeater_latest` inkl. `health_state`, sortiert nach Name |
+| `GET /api/health/node/:pubkey?hours=24` | `{ latest, history }` für einen Repeater (`hours`: `1`–`720` / bis `30d` inkl. Downsampling) |
+| `GET /api/health/status` | Service-, Versions- und MQTT-Status (u. a. für Docker Healthcheck) |
+| `GET /addon/health-addon.js` | Frontend-Plugin für CoreScope (Vanilla JS) |
+| `GET /flasher` | Web-Flasher UI (`esptool-js`, Quick-Setup & Config Backup/Restore) |
+| `GET /flasher/api/releases` | Gecachte GitHub-Releases (5 Min.) + Board-Mapping |
+| `GET /flasher/api/download/:tag/:asset` | CORS-freier `.bin`-Download-Proxy von GitHub |
+| `GET /` | Standalone-Vorschauseite für lokale Tests |
 
-## Nginx-Integration für `map.carinthiamesh.com`
+---
 
-### 1. Reverse-Proxy-Regeln
+## Nginx-Integration in CoreScope
 
-Im `server { ... }`-Block von `map.carinthiamesh.com` ergänzen (Upstream ggf. auf Container-Namen/IP anpassen):
+### Reverse-Proxy-Regeln
 
 ```nginx
     # Health-Addon REST-API
@@ -75,25 +118,17 @@ Im `server { ... }`-Block von `map.carinthiamesh.com` ergänzen (Upstream ggf. a
     }
 ```
 
-### 2. Update-sichere Einbindung in CoreScope
+### Update-sichere Einbindung per `sub_filter`
 
-**Variante A (empfohlen, komplett update-sicher per Nginx `sub_filter`):**
-
-Im CoreScope-`location /`-Block einfügen (CoreScope-Dateien müssen nicht angefasst werden):
+Im CoreScope-`location /`-Block ergänzen (CoreScope-Dateien bleiben unverändert):
 
 ```nginx
     location / {
         proxy_pass http://127.0.0.1:8080; # CoreScope-Upstream
-        proxy_set_header Accept-Encoding ""; # wichtig für sub_filter bei gzip-Upstream
+        proxy_set_header Accept-Encoding ""; # erforderlich für sub_filter
 
         sub_filter '</body>' '<script src="/addon/health-addon.js" defer></script></body>';
         sub_filter_once on;
         sub_filter_types text/html;
     }
-```
-
-**Variante B (direktes `<script>`-Tag in der CoreScope-`index.html`):**
-
-```html
-<script src="/addon/health-addon.js" defer></script>
 ```
