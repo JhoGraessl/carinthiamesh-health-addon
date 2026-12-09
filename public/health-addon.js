@@ -931,6 +931,64 @@
   // -------------------------------------------------------------------------
   // Pure SVG Sparkline / Line Chart Builder
   // -------------------------------------------------------------------------
+  function buildMonotoneCubicPath(coords, minY, maxY) {
+    const n = coords.length;
+    if (n === 0) return '';
+    if (n === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+    if (n === 2) {
+      return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)} L ${coords[1].x.toFixed(1)} ${coords[1].y.toFixed(1)}`;
+    }
+
+    const clampY = (y) => Math.max(minY, Math.min(maxY, y));
+    const dx = new Array(n - 1);
+    const d = new Array(n - 1);
+    for (let i = 0; i < n - 1; i++) {
+      dx[i] = coords[i + 1].x - coords[i].x;
+      d[i] = dx[i] > 1e-6 ? (coords[i + 1].y - coords[i].y) / dx[i] : 0;
+    }
+
+    const m = new Array(n);
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) {
+      if (d[i - 1] * d[i] <= 0) {
+        m[i] = 0;
+      } else {
+        const w1 = dx[i - 1] + 2 * dx[i];
+        const w2 = 2 * dx[i - 1] + dx[i];
+        m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+      }
+    }
+
+    // Fritsch-Carlson monotonicity preservation (prevents overshooting)
+    for (let i = 0; i < n - 1; i++) {
+      if (Math.abs(d[i]) < 1e-9) {
+        m[i] = 0;
+        m[i + 1] = 0;
+      } else {
+        const alpha = m[i] / d[i];
+        const beta = m[i + 1] / d[i];
+        const sq = alpha * alpha + beta * beta;
+        if (sq > 9) {
+          const tau = 3 / Math.sqrt(sq);
+          m[i] = tau * alpha * d[i];
+          m[i + 1] = tau * beta * d[i];
+        }
+      }
+    }
+
+    let path = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const h = dx[i] / 3;
+      const cp1x = coords[i].x + h;
+      const cp1y = clampY(coords[i].y + m[i] * h);
+      const cp2x = coords[i + 1].x - h;
+      const cp2y = clampY(coords[i + 1].y - m[i + 1] * h);
+      path += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${coords[i + 1].x.toFixed(1)} ${coords[i + 1].y.toFixed(1)}`;
+    }
+    return path;
+  }
+
   function buildSvgChart(containerEl, options) {
     const {
       points, // [{ timestamp, value, extra }]
@@ -985,11 +1043,10 @@
       return { x, y, ...p };
     });
 
-    const polyPoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const linePath = buildMonotoneCubicPath(coords, padT, padT + plotH);
     const areaPath =
-      `M ${coords[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} ` +
-      coords.map((c) => `L ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ') +
-      ` L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+      `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} ` +
+      `L ${coords[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
 
     const gradId = 'cmh-grad-' + Math.random().toString(36).slice(2, 9);
     const midV = (minV + maxV) / 2;
@@ -1033,7 +1090,7 @@
           </defs>
           ${gridHtml}
           ${valid.length > 1 ? `<path d="${areaPath}" fill="url(#${gradId})" />` : ''}
-          ${valid.length > 1 ? `<polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${polyPoints}" />` : ''}
+          ${valid.length > 1 ? `<path d="${linePath}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />` : ''}
           ${valid.length === 1 ? `<circle cx="${coords[0].x.toFixed(1)}" cy="${coords[0].y.toFixed(1)}" r="3.5" fill="${color}" />` : ''}
           <line class="cmh-hover-line" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#a78bfa" stroke-width="1" stroke-dasharray="2 2" style="display:none" />
           <circle class="cmh-hover-dot" cx="0" cy="0" r="3.5" fill="${color}" stroke="#0f0a24" stroke-width="1.5" style="display:none" />
@@ -1148,6 +1205,12 @@
           ) || pool.find((a) => !isNavLinkActive(a));
         const activeLink = pool.find((a) => isNavLinkActive(a)) || null;
         const sampleLink = preferredInactive || pool[0];
+        const nodesLink =
+          pool.find(
+            (a) =>
+              /^#\/nodes?(?:$|[/?#])/i.test((a.getAttribute('href') || '').trim()) ||
+              /^nodes$/i.test((a.textContent || '').trim())
+          ) || null;
 
         const firstParent = sampleLink.parentElement;
         if (firstParent && firstParent.tagName === 'LI' && firstParent.parentElement) {
@@ -1156,6 +1219,7 @@
             sampleLink,
             inactiveLink: preferredInactive || null,
             activeLink,
+            nodesLink,
             wrapLi: true,
           };
         }
@@ -1164,6 +1228,7 @@
           sampleLink,
           inactiveLink: preferredInactive || null,
           activeLink,
+          nodesLink,
           wrapLi: false,
         };
       }
@@ -1200,19 +1265,139 @@
     }
   }
 
+  function insertHealthAfterNodes(container, nodeToInsert, nodesLink, wrapLi) {
+    if (nodesLink) {
+      const anchor = wrapLi ? nodesLink.closest('li') || nodesLink : nodesLink;
+      if (anchor && anchor.parentElement === container) {
+        anchor.insertAdjacentElement('afterend', nodeToInsert);
+        return;
+      }
+    }
+    container.appendChild(nodeToInsert);
+  }
+
+  function ensureMobileNavItem(desktopContainer) {
+    // Detect dynamically opened mobile "More" overlay / drawer / menu containing CoreScope nav links
+    const allNavLinks = Array.from(document.querySelectorAll('a[href^="#/"]')).filter(
+      (a) =>
+        !a.hasAttribute('data-cmh-nav') &&
+        !a.closest('.cmh-root, .cmh-injected') &&
+        (!desktopContainer || !desktopContainer.contains(a)) &&
+        a.offsetParent !== null
+    );
+    if (allNavLinks.length < 2) return;
+
+    // Group candidate links by their direct list/menu container
+    const groups = new Map();
+    for (const a of allNavLinks) {
+      const href = (a.getAttribute('href') || '').toLowerCase();
+      if (!/^#\/(nodes|channels|analytics|packets|observers|map|stats|topology|messages)/i.test(href)) {
+        continue;
+      }
+      const itemEl = a.parentElement && a.parentElement.tagName === 'LI' ? a.parentElement : a;
+      const listEl = itemEl.parentElement;
+      if (!listEl || listEl === document.body) continue;
+      if (!groups.has(listEl)) groups.set(listEl, []);
+      groups.get(listEl).push({ link: a, item: itemEl });
+    }
+
+    for (const [listEl, entries] of groups.entries()) {
+      if (entries.length < 2) continue;
+      if (listEl.querySelector('[data-cmh-nav="health-mobile"]')) continue;
+
+      const nodesEntry = entries.find(
+        (e) =>
+          /^#\/nodes?(?:$|[/?#])/i.test((e.link.getAttribute('href') || '').trim()) ||
+          /^nodes$/i.test((e.link.textContent || '').trim())
+      );
+      const channelsEntry = entries.find(
+        (e) =>
+          /^#\/channels?(?:$|[/?#])/i.test((e.link.getAttribute('href') || '').trim()) ||
+          /^channels$/i.test((e.link.textContent || '').trim())
+      );
+      const sampleEntry =
+        entries.find((e) => !isNavLinkActive(e.link)) || nodesEntry || entries[0];
+
+      const clonedItem = sampleEntry.item.cloneNode(true);
+      const clonedLink =
+        clonedItem.tagName === 'A' ? clonedItem : clonedItem.querySelector('a');
+      if (!clonedLink) continue;
+
+      clonedLink.setAttribute('href', '#/health');
+      clonedLink.setAttribute('data-cmh-nav', 'health-mobile');
+      clonedLink.removeAttribute('aria-current');
+      clonedLink.classList.remove('active', 'current', 'selected');
+
+      // Replace icon SVG with clean Health pulse icon matching the original size/classes
+      const svg = clonedLink.querySelector('svg');
+      if (svg) {
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '2');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.innerHTML = '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>';
+      }
+
+      // Replace label text while preserving icon/span structure
+      let replacedText = false;
+      const walker = document.createTreeWalker(clonedLink, NodeFilter.SHOW_TEXT);
+      let textNode;
+      while ((textNode = walker.nextNode())) {
+        if (textNode.nodeValue && textNode.nodeValue.trim()) {
+          if (!replacedText) {
+            textNode.nodeValue = textNode.nodeValue.replace(/\S[\s\S]*/, 'Health');
+            replacedText = true;
+          } else {
+            textNode.nodeValue = '';
+          }
+        }
+      }
+      if (!replacedText) {
+        clonedLink.appendChild(document.createTextNode('Health'));
+      }
+
+      if (nodesEntry) {
+        nodesEntry.item.insertAdjacentElement('afterend', clonedItem);
+      } else if (channelsEntry) {
+        channelsEntry.item.insertAdjacentElement('beforebegin', clonedItem);
+      } else {
+        listEl.insertBefore(clonedItem, listEl.firstChild);
+      }
+    }
+  }
+
   function ensureNavTab() {
     const navInfo = findNavContainer();
     captureNavStyles(navInfo);
 
     const existing = document.querySelector('[data-cmh-nav="health"]');
     if (existing && document.body.contains(existing)) {
+      if (navInfo && navInfo.nodesLink) {
+        const wrapper = navInfo.wrapLi ? existing.closest('li') || existing : existing;
+        const anchor = navInfo.wrapLi
+          ? navInfo.nodesLink.closest('li') || navInfo.nodesLink
+          : navInfo.nodesLink;
+        if (
+          anchor &&
+          anchor.parentElement === navInfo.container &&
+          anchor.nextElementSibling !== wrapper
+        ) {
+          anchor.insertAdjacentElement('afterend', wrapper);
+        }
+      }
+      ensureMobileNavItem(navInfo ? navInfo.container : null);
       updateNavActiveState();
       return;
     }
 
-    if (!navInfo) return;
+    if (!navInfo) {
+      ensureMobileNavItem(null);
+      return;
+    }
 
-    const { container, sampleLink, wrapLi } = navInfo;
+    const { container, sampleLink, nodesLink, wrapLi } = navInfo;
     const link = document.createElement('a');
     link.href = '#/health';
     link.setAttribute('data-cmh-nav', 'health');
@@ -1228,11 +1413,12 @@
         if (liClasses.length) li.className = liClasses.join(' ');
       }
       li.appendChild(link);
-      container.appendChild(li);
+      insertHealthAfterNodes(container, li, nodesLink, true);
     } else {
-      container.appendChild(link);
+      insertHealthAfterNodes(container, link, nodesLink, false);
     }
 
+    ensureMobileNavItem(container);
     updateNavActiveState();
   }
 
@@ -1658,6 +1844,8 @@
     const floodPct = hasSplit ? (totalFlood / (totalFlood + totalDirect)) * 100 : 0;
 
     const battUseMv = history.some((h) => isFiniteNum(h.batt_mv));
+    const rangeLabel =
+      state.detailHours >= 720 ? '30d' : state.detailHours >= 168 ? '7d' : '24h';
 
     root.innerHTML = `
       <div class="cmh-container">
@@ -1671,6 +1859,7 @@
             <div class="cmh-controls">
               <button type="button" class="cmh-btn ${state.detailHours === 24 ? 'cmh-btn-active' : ''}" data-hours="24">24h</button>
               <button type="button" class="cmh-btn ${state.detailHours === 168 ? 'cmh-btn-active' : ''}" data-hours="168">7d</button>
+              <button type="button" class="cmh-btn ${state.detailHours === 720 ? 'cmh-btn-active' : ''}" data-hours="720">30d</button>
               <button type="button" class="cmh-btn" id="cmh-detail-refresh">Aktualisieren</button>
             </div>
           </div>
@@ -1729,7 +1918,7 @@
         <div class="cmh-charts-grid">
           <div class="cmh-card">
             <div class="cmh-card-head">
-              <h2 class="cmh-card-title">Akku (${battUseMv ? 'mV' : '%'}) · ${state.detailHours === 168 ? '7d' : '24h'}</h2>
+              <h2 class="cmh-card-title">Akku (${battUseMv ? 'mV' : '%'}) · ${rangeLabel}</h2>
               <span class="cmh-card-stat cmh-num ${batteryColorClass(latest.batt_mv, latest.batt_pct)}">${escHtml(formatBattery(latest.batt_mv, latest.batt_pct))}</span>
             </div>
             <div id="cmh-chart-batt"></div>
@@ -1737,7 +1926,7 @@
 
           <div class="cmh-card">
             <div class="cmh-card-head">
-              <h2 class="cmh-card-title">Temperatur (°C) · ${state.detailHours === 168 ? '7d' : '24h'}</h2>
+              <h2 class="cmh-card-title">Temperatur (°C) · ${rangeLabel}</h2>
               <span class="cmh-card-stat cmh-num ${tempColorClass(latest.temp_c)}">${escHtml(formatTemp(latest.temp_c))}</span>
             </div>
             <div id="cmh-chart-temp"></div>
@@ -1745,7 +1934,7 @@
 
           <div class="cmh-card">
             <div class="cmh-card-head">
-              <h2 class="cmh-card-title">Noise Floor (dBm) · ${state.detailHours === 168 ? '7d' : '24h'}</h2>
+              <h2 class="cmh-card-title">Noise Floor (dBm) · ${rangeLabel}</h2>
               <span class="cmh-card-stat cmh-num cmh-c-accent">${escHtml(formatNoiseFloor(latest.noise_floor))}</span>
             </div>
             <div id="cmh-chart-noise"></div>

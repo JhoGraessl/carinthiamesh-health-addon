@@ -17,7 +17,7 @@ const CONFIG = {
   mqttPass: process.env.MQTT_PASS || '',
   mqttTopic: process.env.MQTT_TOPIC || 'carinthiamesh/health/#',
   dbPath: process.env.DB_PATH || './data/health.db',
-  retentionDays: Math.max(1, parseInt(process.env.RETENTION_DAYS || '30', 10)),
+  retentionDays: Math.max(35, parseInt(process.env.RETENTION_DAYS || '35', 10)),
   githubRepo: (process.env.GITHUB_REPO || '').trim(),
   githubToken: (process.env.GITHUB_TOKEN || '').trim(),
 };
@@ -640,7 +640,85 @@ app.get('/api/health/repeaters', (req, res) => {
   }
 });
 
-// GET /api/health/node/:pubkey?hours=24 -> { latest, history } (1..168 hours)
+const HISTORY_NUMERIC_FIELDS = [
+  'rtt_ms',
+  'rssi',
+  'snr',
+  'batt_mv',
+  'batt_pct',
+  'noise_floor',
+  'tx_duty_cycle_pct',
+  'rx_duty_cycle_pct',
+  'temp_c',
+  'humidity',
+  'pressure_hpa',
+];
+
+function downsampleHistory(rows, maxPoints = 240) {
+  if (!Array.isArray(rows) || rows.length <= maxPoints) return rows;
+
+  const firstTs = Date.parse(rows[0].timestamp);
+  const lastTs = Date.parse(rows[rows.length - 1].timestamp);
+  const span = lastTs - firstTs;
+  if (!Number.isFinite(span) || span <= 0) {
+    return rows.slice(-maxPoints);
+  }
+
+  const bucketMs = span / maxPoints;
+  const buckets = new Map();
+
+  for (const row of rows) {
+    const ts = Date.parse(row.timestamp);
+    if (!Number.isFinite(ts)) continue;
+    const idx = Math.min(maxPoints - 1, Math.floor((ts - firstTs) / bucketMs));
+    let b = buckets.get(idx);
+    if (!b) {
+      b = {
+        pubkey: row.pubkey,
+        tsSum: 0,
+        count: 0,
+        online: 0,
+        uptime_s: row.uptime_s,
+        sums: {},
+        counts: {},
+      };
+      buckets.set(idx, b);
+    }
+    b.tsSum += ts;
+    b.count += 1;
+    if (row.online === 1) b.online = 1;
+    if (row.uptime_s !== null && row.uptime_s !== undefined) b.uptime_s = row.uptime_s;
+
+    for (const field of HISTORY_NUMERIC_FIELDS) {
+      const val = row[field];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        b.sums[field] = (b.sums[field] || 0) + val;
+        b.counts[field] = (b.counts[field] || 0) + 1;
+      }
+    }
+  }
+
+  const result = [];
+  const sortedKeys = Array.from(buckets.keys()).sort((a, b) => a - b);
+  for (const k of sortedKeys) {
+    const b = buckets.get(k);
+    const point = {
+      pubkey: b.pubkey,
+      timestamp: new Date(Math.round(b.tsSum / b.count)).toISOString(),
+      online: b.online,
+      uptime_s: b.uptime_s,
+    };
+    for (const field of HISTORY_NUMERIC_FIELDS) {
+      point[field] = b.counts[field]
+        ? Number((b.sums[field] / b.counts[field]).toFixed(2))
+        : null;
+    }
+    result.push(point);
+  }
+  return result;
+}
+
+// GET /api/health/node/:pubkey?hours=24 -> { latest, history } (1..720 hours / up to 30d)
 app.get('/api/health/node/:pubkey', (req, res) => {
   try {
     const pubkey = String(req.params.pubkey || '').trim().toLowerCase();
@@ -650,7 +728,7 @@ app.get('/api/health/node/:pubkey', (req, res) => {
 
     const rawHours = parseInt(req.query.hours, 10);
     const hours = Number.isFinite(rawHours)
-      ? Math.min(168, Math.max(1, rawHours))
+      ? Math.min(720, Math.max(1, rawHours))
       : 24;
 
     const latestRow = stmtGetLatestByPubkey.get(pubkey);
@@ -660,7 +738,8 @@ app.get('/api/health/node/:pubkey', (req, res) => {
     const latest = enrichLatestRow(latestRow);
 
     const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-    const history = stmtGetHistoryByPubkey.all(pubkey, since);
+    const rawHistory = stmtGetHistoryByPubkey.all(pubkey, since);
+    const history = hours > 48 ? downsampleHistory(rawHistory, 240) : rawHistory;
 
     return res.json({ latest, history });
   } catch (err) {
