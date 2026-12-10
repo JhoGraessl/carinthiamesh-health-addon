@@ -1294,11 +1294,12 @@
   }
 
   function ensureMobileNavItem(desktopContainer) {
-    // Detect dynamically opened mobile "More" overlay / drawer / menu containing CoreScope nav links
+    // Detect dynamically opened mobile "More" overlay / drawer / menu containing CoreScope nav links.
+    // Never touch action buttons inside <main> or deep-links with query/subpaths (e.g. Node Detail actions).
     const allNavLinks = Array.from(document.querySelectorAll('a[href^="#/"]')).filter(
       (a) =>
         !a.hasAttribute('data-cmh-nav') &&
-        !a.closest('.cmh-root, .cmh-injected') &&
+        !a.closest('.cmh-root, .cmh-injected, main, [role="main"], #app') &&
         (!desktopContainer || !desktopContainer.contains(a)) &&
         a.offsetParent !== null
     );
@@ -1307,8 +1308,8 @@
     // Group candidate links by their direct list/menu container
     const groups = new Map();
     for (const a of allNavLinks) {
-      const href = (a.getAttribute('href') || '').toLowerCase();
-      if (!/^#\/(nodes|channels|analytics|packets|observers|map|stats|topology|messages)/i.test(href)) {
+      const href = (a.getAttribute('href') || '').trim().toLowerCase();
+      if (!/^#\/(nodes|channels|analytics|packets|observers|map|stats|topology|messages)\/?$/i.test(href)) {
         continue;
       }
       const itemEl = a.parentElement && a.parentElement.tagName === 'LI' ? a.parentElement : a;
