@@ -558,18 +558,32 @@
     }
 
     /* CoreScope-aligned Navbar Tab (Fallback & Hover/Active) */
-    [data-cmh-nav="health"].cmh-nav-fallback {
+    [data-cmh-nav="health"].cmh-nav-fallback,
+    [data-cmh-nav="flasher"].cmh-nav-fallback {
       color: #9d8abf;
       font-weight: 500;
       text-decoration: none;
       transition: color 0.15s ease, background-color 0.15s ease;
     }
-    [data-cmh-nav="health"].cmh-nav-fallback:hover {
+    [data-cmh-nav="health"].cmh-nav-fallback:hover,
+    [data-cmh-nav="flasher"].cmh-nav-fallback:hover {
       color: #ffffff;
     }
-    [data-cmh-nav="health"].cmh-nav-active-fallback {
+    [data-cmh-nav="health"].cmh-nav-active-fallback,
+    [data-cmh-nav="flasher"].cmh-nav-active-fallback {
       color: #ffffff !important;
       background-color: rgba(167, 139, 250, 0.16) !important;
+    }
+    .cmh-root.cmh-flasher-mode {
+      padding: 0;
+    }
+    .cmh-flasher-frame {
+      width: 100%;
+      height: calc(100vh - 56px);
+      min-height: 680px;
+      border: 0;
+      display: block;
+      background: #0f0a24;
     }
 
     /* Compact Node-Detail Table Rows (#/nodes/<pubkey>) */
@@ -1368,47 +1382,61 @@
       } else {
         listEl.insertBefore(clonedItem, listEl.firstChild);
       }
+
+      // Also inject Flasher directly after Health in the mobile "More" menu
+      if (!listEl.querySelector('[data-cmh-nav="flasher-mobile"]')) {
+        const flasherItem = sampleEntry.item.cloneNode(true);
+        const flasherLink =
+          flasherItem.tagName === 'A' ? flasherItem : flasherItem.querySelector('a');
+        if (flasherLink) {
+          flasherLink.setAttribute('href', '#/flasher');
+          flasherLink.setAttribute('data-cmh-nav', 'flasher-mobile');
+          flasherLink.removeAttribute('aria-current');
+          flasherLink.classList.remove('active', 'current', 'selected');
+
+          const fSvg = flasherLink.querySelector('svg');
+          if (fSvg) {
+            fSvg.setAttribute('viewBox', '0 0 24 24');
+            fSvg.setAttribute('fill', 'none');
+            fSvg.setAttribute('stroke', 'currentColor');
+            fSvg.setAttribute('stroke-width', '2');
+            fSvg.setAttribute('stroke-linecap', 'round');
+            fSvg.setAttribute('stroke-linejoin', 'round');
+            fSvg.innerHTML = '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>';
+          }
+
+          let replacedFlashText = false;
+          const fWalker = document.createTreeWalker(flasherLink, NodeFilter.SHOW_TEXT);
+          let fText;
+          while ((fText = fWalker.nextNode())) {
+            if (fText.nodeValue && fText.nodeValue.trim()) {
+              if (!replacedFlashText) {
+                fText.nodeValue = fText.nodeValue.replace(/\S[\s\S]*/, 'Flasher');
+                replacedFlashText = true;
+              } else {
+                fText.nodeValue = '';
+              }
+            }
+          }
+          if (!replacedFlashText) {
+            flasherLink.appendChild(document.createTextNode('Flasher'));
+          }
+
+          clonedItem.insertAdjacentElement('afterend', flasherItem);
+        }
+      }
     }
   }
 
-  function ensureNavTab() {
-    const navInfo = findNavContainer();
-    captureNavStyles(navInfo);
-
-    const existing = document.querySelector('[data-cmh-nav="health"]');
-    if (existing && document.body.contains(existing)) {
-      if (navInfo && navInfo.nodesLink) {
-        const wrapper = navInfo.wrapLi ? existing.closest('li') || existing : existing;
-        const anchor = navInfo.wrapLi
-          ? navInfo.nodesLink.closest('li') || navInfo.nodesLink
-          : navInfo.nodesLink;
-        if (
-          anchor &&
-          anchor.parentElement === navInfo.container &&
-          anchor.nextElementSibling !== wrapper
-        ) {
-          anchor.insertAdjacentElement('afterend', wrapper);
-        }
-      }
-      ensureMobileNavItem(navInfo ? navInfo.container : null);
-      updateNavActiveState();
-      return;
-    }
-
-    if (!navInfo) {
-      ensureMobileNavItem(null);
-      return;
-    }
-
-    const { container, sampleLink, nodesLink, wrapLi } = navInfo;
+  function createNavTabItem(href, navKey, label, sampleLink, wrapLi) {
     const link = document.createElement('a');
-    link.href = '#/health';
-    link.setAttribute('data-cmh-nav', 'health');
-    link.textContent = 'Health';
+    link.href = href;
+    link.setAttribute('data-cmh-nav', navKey);
+    link.textContent = label;
 
     if (wrapLi) {
       const li = document.createElement('li');
-      const sampleLi = sampleLink.parentElement;
+      const sampleLi = sampleLink ? sampleLink.parentElement : null;
       if (sampleLi) {
         const liClasses = Array.from(sampleLi.classList).filter(
           (c) => !/active|current|selected/i.test(c)
@@ -1416,23 +1444,77 @@
         if (liClasses.length) li.className = liClasses.join(' ');
       }
       li.appendChild(link);
-      insertHealthAfterNodes(container, li, nodesLink, true);
+      return { link, wrapper: li };
+    }
+    return { link, wrapper: link };
+  }
+
+  function ensureNavTab() {
+    const navInfo = findNavContainer();
+    captureNavStyles(navInfo);
+
+    if (!navInfo) {
+      ensureMobileNavItem(null);
+      return;
+    }
+
+    const { container, sampleLink, nodesLink, wrapLi } = navInfo;
+
+    let healthLink = document.querySelector('[data-cmh-nav="health"]');
+    let healthWrapper;
+    if (healthLink && document.body.contains(healthLink)) {
+      healthWrapper = wrapLi ? healthLink.closest('li') || healthLink : healthLink;
     } else {
-      insertHealthAfterNodes(container, link, nodesLink, false);
+      const created = createNavTabItem('#/health', 'health', 'Health', sampleLink, wrapLi);
+      healthLink = created.link;
+      healthWrapper = created.wrapper;
+      insertHealthAfterNodes(container, healthWrapper, nodesLink, wrapLi);
+    }
+
+    if (nodesLink) {
+      const anchor = wrapLi ? nodesLink.closest('li') || nodesLink : nodesLink;
+      if (
+        anchor &&
+        anchor.parentElement === container &&
+        anchor.nextElementSibling !== healthWrapper
+      ) {
+        anchor.insertAdjacentElement('afterend', healthWrapper);
+      }
+    }
+
+    // Ensure Flasher tab sits cleanly right after Health
+    let flasherLink = document.querySelector('[data-cmh-nav="flasher"]');
+    let flasherWrapper;
+    if (flasherLink && document.body.contains(flasherLink)) {
+      flasherWrapper = wrapLi ? flasherLink.closest('li') || flasherLink : flasherLink;
+    } else {
+      const created = createNavTabItem('#/flasher', 'flasher', 'Flasher', sampleLink, wrapLi);
+      flasherLink = created.link;
+      flasherWrapper = created.wrapper;
+      if (healthWrapper && healthWrapper.parentElement === container) {
+        healthWrapper.insertAdjacentElement('afterend', flasherWrapper);
+      } else {
+        container.appendChild(flasherWrapper);
+      }
+    }
+
+    if (
+      healthWrapper &&
+      healthWrapper.parentElement === container &&
+      healthWrapper.nextElementSibling !== flasherWrapper
+    ) {
+      healthWrapper.insertAdjacentElement('afterend', flasherWrapper);
     }
 
     ensureMobileNavItem(container);
     updateNavActiveState();
   }
 
-  function updateNavActiveState() {
-    const link = document.querySelector('[data-cmh-nav="health"]');
+  function applyNavLinkState(link, isActive) {
     if (!link) return;
-
-    const isHealth = isHealthRoute();
     const ns = state.navStyle || {};
 
-    if (isHealth) {
+    if (isActive) {
       if (ns.activeClassName) {
         link.className = ns.activeClassName;
       } else if (ns.inactiveClassName) {
@@ -1442,7 +1524,6 @@
       }
       link.setAttribute('aria-current', 'page');
 
-      // Ensure active styling matches CoreScope's active tab if classes alone weren't enough
       if (!ns.activeClassName && ns.computedActive) {
         if (ns.computedActive.backgroundColor && ns.computedActive.backgroundColor !== 'rgba(0, 0, 0, 0)') {
           link.style.backgroundColor = ns.computedActive.backgroundColor;
@@ -1465,7 +1546,6 @@
       link.style.color = '';
     }
 
-    // Apply exact typography/padding from inactive sibling if no CoreScope class was copied
     if (!ns.inactiveClassName && ns.computedInactive) {
       link.style.fontSize = ns.computedInactive.fontSize || '';
       link.style.fontWeight = ns.computedInactive.fontWeight || '500';
@@ -1475,8 +1555,13 @@
     }
   }
 
+  function updateNavActiveState() {
+    applyNavLinkState(document.querySelector('[data-cmh-nav="health"]'), isHealthRoute());
+    applyNavLinkState(document.querySelector('[data-cmh-nav="flasher"]'), isFlasherRoute());
+  }
+
   // -------------------------------------------------------------------------
-  // Route Handling: #/health & #/health/<pubkey>
+  // Route Handling: #/health, #/health/<pubkey> & #/flasher
   // -------------------------------------------------------------------------
   function parseHealthRoute() {
     const hash = window.location.hash || '';
@@ -1487,6 +1572,20 @@
 
   function isHealthRoute() {
     return parseHealthRoute() !== null;
+  }
+
+  function isFlasherRoute() {
+    return /^#\/flasher(?:[/?#].*)?$/i.test(window.location.hash || '');
+  }
+
+  function renderFlasherView() {
+    const root = mountHealthView();
+    root.classList.add('cmh-flasher-mode');
+    if (!root.querySelector('.cmh-flasher-frame')) {
+      const src = `${API_BASE}/flasher?embed=1`;
+      root.innerHTML = `<iframe class="cmh-flasher-frame" src="${escHtml(src)}" title="CarinthiaMesh Observer Web-Flasher" allow="serial; clipboard-write"></iframe>`;
+    }
+    syncDocumentTitle();
   }
 
   function findMainMountTarget() {
@@ -2080,6 +2179,7 @@
 
   function renderHealthView() {
     const root = mountHealthView();
+    root.classList.remove('cmh-flasher-mode');
     if (state.selectedPubkey) {
       renderDetailView(root);
     } else {
@@ -2798,6 +2898,9 @@
   // Browser Tab Title Guard (#/health & #/health/<pubkey>)
   // -------------------------------------------------------------------------
   function getExpectedHealthTitle() {
+    if (isFlasherRoute()) {
+      return 'Observer Web-Flasher — CarinthiaMesh';
+    }
     const route = parseHealthRoute();
     if (!route) return null;
     if (route.pubkey) {
@@ -2843,7 +2946,11 @@
     updateNavActiveState();
 
     const healthRoute = parseHealthRoute();
-    if (healthRoute) {
+    if (isFlasherRoute()) {
+      removeInjectedSection();
+      stopRefreshLoop();
+      renderFlasherView();
+    } else if (healthRoute) {
       removeInjectedSection();
       mountHealthView();
       syncDocumentTitle();
@@ -2896,7 +3003,7 @@
         ensureNavTab();
       }, 150);
 
-      if (!isHealthRoute()) {
+      if (!isHealthRoute() && !isFlasherRoute()) {
         scheduleAnalyticsCheck();
       }
     });

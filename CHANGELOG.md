@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.0 (2026-12-10)
+
+### CoreScope-Integration & Web-Flasher
+- **Flasher direkt in CoreScope integriert (`#/flasher`):** Eigener `Flasher`-Tab in der Desktop-Navbar direkt neben `Health` sowie im mobilen „More“-Menü (inkl. Blitz-Icon), nahtlos im CarinthiaMesh `themeDark` eingebettet (`?embed=1` ohne doppelten Header, `allow="serial; clipboard-write"`, `document.title`-Guard).
+- **SEO, OpenGraph & CoreScope-Favicon (`/flasher`):** `/favicon.ico` & `/favicon.svg` von CoreScope übernommen, Meta-Description, Canonical, OpenGraph/Twitter-Link-Previews (`og-image.png`), `theme-color: #0f0a24`, JSON-LD (`SoftwareApplication`) sowie 1:1-Farbabgleich auf `#0f0a24` / `#1a1338` / `#1e1045`.
+
 ## v1.2.0 (2026-12-10)
 
 ### Web-Flasher (`/flasher`)

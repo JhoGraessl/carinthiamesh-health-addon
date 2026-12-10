@@ -4,14 +4,43 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Observer Web-Flasher — CarinthiaMesh</title>
+  <link rel="icon" href="/favicon.ico" type="image/x-icon" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <meta name="description" content="CarinthiaMesh Observer Web-Flasher: ESP32-S3 LoRa Firmware (Heltec V3, Heltec V4, Wireless Stick Lite V3, LilyGO T3-S3, Seeed XIAO ESP32-S3) direkt im Browser über USB flashen und konfigurieren." />
+  <link rel="canonical" href="https://map.carinthiamesh.com/flasher" />
+  <meta name="theme-color" content="#0f0a24" />
+  <meta property="og:site_name" content="CarinthiaMesh" />
+  <meta property="og:title" content="Observer Web-Flasher — CarinthiaMesh" />
+  <meta property="og:description" content="ESP32-S3 MeshCore Observer-Firmware direkt im Browser über USB flashen, WLAN & MQTT einrichten und Konfiguration sichern." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://map.carinthiamesh.com/flasher" />
+  <meta property="og:image" content="https://map.carinthiamesh.com/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Observer Web-Flasher — CarinthiaMesh" />
+  <meta name="twitter:description" content="ESP32-S3 MeshCore Observer-Firmware direkt im Browser über USB flashen und per USB-Serial einrichten." />
+  <meta name="twitter:image" content="https://map.carinthiamesh.com/og-image.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "CarinthiaMesh Observer Web-Flasher",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Web Browser (Chrome, Edge)",
+    "url": "https://map.carinthiamesh.com/flasher",
+    "description": "Browser-basierter ESP32-S3 Web-Flasher und USB-Serial-Konfigurator für CarinthiaMesh MeshCore Observer."
+  }
+  </script>
   <style>
     :root {
-      --bg: #0d0a1a;
-      --surface: #16112b;
-      --surface-hover: #1c1636;
-      --surface-active: #1f1740;
-      --border: #2a204a;
-      --border-strong: #3b2e66;
+      --bg: #0f0a24;
+      --surface: #1a1338;
+      --surface-hover: #221a48;
+      --surface-active: #251c52;
+      --header-bg: #1e1045;
+      --border: #352a55;
+      --border-strong: #493b73;
       --accent: #a78bfa;
       --accent-hover: #c4b5fd;
       --green: #4ade80;
@@ -44,7 +73,37 @@
     /* Header */
     header {
       border-bottom: 1px solid var(--border);
-      background: #120d26;
+      background: var(--header-bg);
+    }
+
+    body.cmf-embed header {
+      display: none;
+    }
+
+    .embed-topbar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    body.cmf-embed .embed-topbar {
+      display: flex;
+    }
+
+    body.cmf-embed main {
+      padding-top: 20px;
+    }
+
+    .embed-title {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.01em;
     }
 
     .header-inner {
@@ -768,6 +827,7 @@
         <span class="brand-sub">/ Observer Web-Flasher</span>
       </div>
       <div class="header-actions">
+        <a class="btn-ghost" href="/#/">← CoreScope</a>
         <a id="repo-link" class="btn-ghost" href="#" target="_blank" rel="noopener" style="display:none">GitHub ↗</a>
         <button id="btn-refresh" type="button" class="btn-ghost">Aktualisieren</button>
       </div>
@@ -775,6 +835,13 @@
   </header>
 
   <main>
+    <div class="embed-topbar">
+      <h1 class="embed-title">Observer Web-Flasher</h1>
+      <div class="header-actions">
+        <a id="repo-link-embed" class="btn-ghost" href="#" target="_blank" rel="noopener" style="display:none">GitHub ↗</a>
+        <button id="btn-refresh-embed" type="button" class="btn-ghost">Aktualisieren</button>
+      </div>
+    </div>
     <div id="browser-warning" class="alert alert-warn" role="alert">
       <strong>Web Serial nicht verfügbar.</strong>
       Zum Flashen über USB verwende bitte <strong>Google Chrome</strong> oder <strong>Microsoft Edge</strong> (Desktop) über HTTPS oder <code>localhost</code>.
@@ -1022,10 +1089,16 @@
       webSerialSupported: 'serial' in navigator,
     };
 
+    if (new URLSearchParams(window.location.search).get('embed') === '1') {
+      document.body.classList.add('cmf-embed');
+    }
+
     const elBrowserWarning = document.getElementById('browser-warning');
     const elErrorBanner = document.getElementById('error-banner');
     const elRepoLink = document.getElementById('repo-link');
     const elBtnRefresh = document.getElementById('btn-refresh');
+    const elRepoLinkEmbed = document.getElementById('repo-link-embed');
+    const elBtnRefreshEmbed = document.getElementById('btn-refresh-embed');
     const elBoardGrid = document.getElementById('board-grid');
     const elBoardHint = document.getElementById('board-hint');
     const elReleaseSelect = document.getElementById('release-select');
@@ -1745,8 +1818,13 @@
         state.releases = Array.isArray(data.releases) ? data.releases : [];
 
         if (state.repo) {
-          elRepoLink.href = `https://github.com/${state.repo}/releases`;
+          const url = `https://github.com/${state.repo}/releases`;
+          elRepoLink.href = url;
           elRepoLink.style.display = '';
+          if (elRepoLinkEmbed) {
+            elRepoLinkEmbed.href = url;
+            elRepoLinkEmbed.style.display = '';
+          }
         }
 
         if (!res.ok) {
@@ -2259,6 +2337,9 @@
     elBtnCfgApply.addEventListener('click', handleQuickSetupApply);
 
     elBtnRefresh.addEventListener('click', () => loadReleases(true));
+    if (elBtnRefreshEmbed) {
+      elBtnRefreshEmbed.addEventListener('click', () => loadReleases(true));
+    }
     elBtnFlash.addEventListener('click', startFlash);
 
     updateConfigButtons();
