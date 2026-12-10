@@ -816,6 +816,100 @@
       border-color: rgba(167, 139, 250, 0.45);
       color: var(--accent-hover);
     }
+
+    /* Welcome / Anleitung Modal */
+    .welcome-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 7, 22, 0.84);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+
+    .welcome-backdrop.open {
+      display: flex;
+    }
+
+    .welcome-modal {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      max-width: 540px;
+      width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 22px 22px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+
+    .welcome-modal h2 {
+      margin: 0 0 8px 0;
+      font-size: 1.12rem;
+      color: var(--text);
+    }
+
+    .welcome-lead {
+      margin: 0 0 16px 0;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .welcome-steps {
+      list-style: none;
+      margin: 0 0 16px 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .welcome-steps li {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 13px;
+      font-size: 0.88rem;
+      line-height: 1.45;
+    }
+
+    .welcome-num {
+      flex: 0 0 26px;
+      height: 26px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #0d0a1a;
+      font-weight: 700;
+      font-size: 0.82rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1px;
+    }
+
+    .welcome-tip {
+      background: rgba(250, 204, 21, 0.08);
+      border: 1px solid rgba(250, 204, 21, 0.38);
+      color: #fef08a;
+      border-radius: 8px;
+      padding: 10px 13px;
+      font-size: 0.82rem;
+      line-height: 1.45;
+      margin-bottom: 16px;
+    }
+
+    .welcome-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: flex-end;
+    }
   </style>
 </head>
 <body>
@@ -829,6 +923,7 @@
       <div class="header-actions">
         <a class="btn-ghost" href="/#/">← CoreScope</a>
         <a id="repo-link" class="btn-ghost" href="#" target="_blank" rel="noopener" style="display:none">GitHub ↗</a>
+        <button id="btn-help" type="button" class="btn-ghost">? Anleitung</button>
         <button id="btn-refresh" type="button" class="btn-ghost">Aktualisieren</button>
       </div>
     </div>
@@ -839,6 +934,7 @@
       <h1 class="embed-title">Observer Web-Flasher</h1>
       <div class="header-actions">
         <a id="repo-link-embed" class="btn-ghost" href="#" target="_blank" rel="noopener" style="display:none">GitHub ↗</a>
+        <button id="btn-help-embed" type="button" class="btn-ghost">? Anleitung</button>
         <button id="btn-refresh-embed" type="button" class="btn-ghost">Aktualisieren</button>
       </div>
     </div>
@@ -1009,21 +1105,6 @@
               <button type="button" class="input-toggle" data-toggle-pass="cfg-wifi-pass">Zeigen</button>
             </div>
           </div>
-
-          <div class="field full field-highlight">
-            <label for="cfg-owner-key">Owner Public Key</label>
-            <input
-              id="cfg-owner-key"
-              type="text"
-              class="input mono"
-              placeholder="64-stelliger Hex Public Key aus MeshCore"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <span class="field-hint">
-              Erforderlich, damit dein Observer auf <strong>map.carinthiamesh.com</strong> eindeutig deinem Node zugeordnet wird.
-            </span>
-          </div>
         </div>
 
         <details class="collapsible">
@@ -1072,6 +1153,39 @@
       </div>
     </section>
   </main>
+
+  <div id="welcome-modal" class="welcome-backdrop">
+    <div class="welcome-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+      <h2 id="welcome-title">Willkommen beim CarinthiaMesh Observer Flasher</h2>
+      <p class="welcome-lead">
+        Hier spielst du die CarinthiaMesh-Software in wenigen Klicks auf dein LoRa-Gerät – ganz ohne Programme zu installieren:
+      </p>
+      <ol class="welcome-steps">
+        <li>
+          <span class="welcome-num">1</span>
+          <div><strong>Per USB anstecken:</strong> Verbinde dein Gerät mit einem USB-Datenkabel mit dem Computer (bitte <strong>Chrome</strong> oder <strong>Edge</strong> verwenden).</div>
+        </li>
+        <li>
+          <span class="welcome-num">2</span>
+          <div><strong>Gerät wählen:</strong> Klicke bei <strong>1. Gerät wählen</strong> dein Board an (z.&nbsp;B. <em>Heltec V3</em> oder <em>Heltec V4</em>). Die neueste Firmware ist bei <strong>2.</strong> schon vorausgewählt.</div>
+        </li>
+        <li>
+          <span class="welcome-num">3</span>
+          <div><strong>Flashen:</strong> Klicke bei <strong>3.</strong> auf <strong>„Firmware flashen“</strong>, wähle im Fenster oben dein USB-Gerät aus und warte kurz bis <strong>100&nbsp;%</strong> fertig sind.</div>
+        </li>
+        <li>
+          <span class="welcome-num">4</span>
+          <div><strong>WLAN eintragen &amp; fertig:</strong> Trage danach unten bei <strong>4. Schnell-Einrichtung</strong> dein WLAN ein (oder verbinde dich per Handy mit dem WLAN <em>CarinthiaMesh-Setup</em> → <code>192.168.4.1</code>). Alle CarinthiaMesh-Server sind bereits fertig voreingestellt!</div>
+        </li>
+      </ol>
+      <div class="welcome-tip">
+        <strong>Tipp:</strong> Falls dein Gerät nicht erscheint, verwende bitte ein echtes <strong>USB-Datenkabel</strong> (kein reines Ladekabel). Diese Anleitung findest du jederzeit oben unter <strong>„? Anleitung“</strong>.
+      </div>
+      <div class="welcome-actions">
+        <button id="btn-welcome-close" type="button" class="btn-primary">Verstanden – los geht’s!</button>
+      </div>
+    </div>
+  </div>
 
   <script type="module">
     import { ESPLoader, Transport } from 'https://unpkg.com/esptool-js@0.5.4/bundle.js';
@@ -1131,7 +1245,6 @@
     const elCfgIata = document.getElementById('cfg-iata');
     const elCfgSsid = document.getElementById('cfg-ssid');
     const elCfgWifiPass = document.getElementById('cfg-wifi-pass');
-    const elCfgOwnerKey = document.getElementById('cfg-owner-key');
     const elCfgMqttHost = document.getElementById('cfg-mqtt-host');
     const elCfgMqttPort = document.getElementById('cfg-mqtt-port');
     const elCfgMqttProto = document.getElementById('cfg-mqtt-proto');
@@ -2263,7 +2376,6 @@
       const wifiPass = elCfgWifiPass.value;
       const observerName = elCfgName.value.trim();
       const iataCode = (elCfgIata.value.trim() || 'KLU').toUpperCase();
-      const ownerPubkey = elCfgOwnerKey.value.trim();
       const mqttHost = elCfgMqttHost.value.trim() || 'mqtt.carinthiamesh.com';
       const mqttPort = parseInt(elCfgMqttPort.value, 10) || 443;
       const mqttProto = elCfgMqttProto.value;
@@ -2291,9 +2403,6 @@
 
       if (observerName) {
         payload.observer_name = observerName;
-      }
-      if (ownerPubkey) {
-        payload.owner_pubkey = ownerPubkey;
       }
 
       await writeConfigToDevice(payload, 'Quick-Setup-Einstellungen erfolgreich aufs Gerät geschrieben.');
@@ -2341,6 +2450,37 @@
       elBtnRefreshEmbed.addEventListener('click', () => loadReleases(true));
     }
     elBtnFlash.addEventListener('click', startFlash);
+
+    // Welcome / Anleitung Modal
+    const elWelcomeModal = document.getElementById('welcome-modal');
+    const elBtnHelp = document.getElementById('btn-help');
+    const elBtnHelpEmbed = document.getElementById('btn-help-embed');
+    const elBtnWelcomeClose = document.getElementById('btn-welcome-close');
+
+    function openWelcomeModal() {
+      if (elWelcomeModal) elWelcomeModal.classList.add('open');
+    }
+
+    function closeWelcomeModal(remember) {
+      if (elWelcomeModal) elWelcomeModal.classList.remove('open');
+      if (remember) {
+        try { localStorage.setItem('cm_flasher_welcome_v1', '1'); } catch (_) {}
+      }
+    }
+
+    if (elBtnHelp) elBtnHelp.addEventListener('click', openWelcomeModal);
+    if (elBtnHelpEmbed) elBtnHelpEmbed.addEventListener('click', openWelcomeModal);
+    if (elBtnWelcomeClose) elBtnWelcomeClose.addEventListener('click', () => closeWelcomeModal(true));
+    if (elWelcomeModal) {
+      elWelcomeModal.addEventListener('click', (e) => {
+        if (e.target === elWelcomeModal) closeWelcomeModal(false);
+      });
+    }
+    try {
+      if (!localStorage.getItem('cm_flasher_welcome_v1')) {
+        openWelcomeModal();
+      }
+    } catch (_) {}
 
     updateConfigButtons();
     loadReleases(false);
