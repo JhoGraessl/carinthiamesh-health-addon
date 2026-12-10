@@ -2,7 +2,7 @@
 
 Eigenständiges, update-sicheres **CoreScope-Addon** (Node.js, Express, SQLite im WAL-Mode, Docker) für [map.carinthiamesh.com](https://map.carinthiamesh.com). Es sammelt Repeater-Health-Daten per MQTT, speichert Verlaufsdaten lokal in SQLite, integriert ein natives Dark-Theme-Dashboard direkt in CoreScope und stellt unter `/flasher` einen Browser-basierten Web-Serial-Flasher bereit.
 
-> **Ökosystem – zugehörige Firmware:** [**JhoGraessl/carinthiamesh-observer**](https://github.com/JhoGraessl/carinthiamesh-observer)  
+> **Ökosystem – zugehörige Firmware:** [**carinthiamesh/observer-firmware**](https://github.com/carinthiamesh/observer-firmware)  
 > Die **CarinthiaMesh Observer**-Nodes (ESP32-S3 + SX1262) fragen MeshCore-Repeater periodisch ab und senden Status-, Telemetrie- und Owner-Daten per MQTT. Dieses Addon empfängt und historisiert genau diese Daten für das Health-Dashboard in CoreScope und liefert gleichzeitig den Web-Flasher, um neue Observer-Nodes direkt im Browser zu flashen und einzurichten.
 
 ---
@@ -35,8 +35,8 @@ Eigenständiges, update-sicheres **CoreScope-Addon** (Node.js, Express, SQLite i
 ### 1. Einrichtung & Start
 
 ```bash
-git clone https://github.com/JhoGraessl/carinthiamesh-health-addon.git
-cd carinthiamesh-health-addon
+git clone https://github.com/carinthiamesh/health-addon.git
+cd health-addon
 cp .env.example .env
 # .env mit eigenem MQTT-Broker, Zugangsdaten und GITHUB_REPO ausfüllen
 docker compose up -d --build
@@ -55,7 +55,7 @@ Der Container lauscht standardmäßig auf Port `3080` und persistiert die SQLite
 | `MQTT_TOPIC` | `carinthiamesh/health/#` | Abonniertes MQTT-Topic für Repeater-Health-Payloads |
 | `DB_PATH` | `/app/data/health.db` | Pfad zur SQLite-Datenbank (WAL-Mode) |
 | `RETENTION_DAYS` | `35` | Aufbewahrungsdauer für `repeater_history` in Tagen (mind. 35 Tage für die `30d`-Ansicht) |
-| `GITHUB_REPO` | *(leer)* | GitHub-Repository für den Web-Flasher (z. B. `JhoGraessl/carinthiamesh-observer`) |
+| `GITHUB_REPO` | *(leer)* | GitHub-Repository für den Web-Flasher (z. B. `carinthiamesh/observer-firmware`) |
 | `GITHUB_TOKEN` | *(leer)* | Optionaler GitHub-Token für höheres API-Rate-Limit |
 
 ### 3. Update im laufenden Betrieb
