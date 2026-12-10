@@ -931,56 +931,6 @@ app.get('/flasher/api/releases', async (req, res) => {
   }
 });
 
-// GET /flasher/api/manifest?board=<id>&tag=<tag> -> Dynamic esp-web-tools manifest
-app.get('/flasher/api/manifest', async (req, res) => {
-  try {
-    const boardId = String(req.query.board || '').trim();
-    const tag = String(req.query.tag || '').trim();
-
-    const board = BOARDS.find((b) => b.id === boardId);
-    if (!board) {
-      return res.status(400).json({ error: 'Unbekanntes Board' });
-    }
-    if (!tag) {
-      return res.status(400).json({ error: 'Release-Tag fehlt' });
-    }
-
-    const cache = await getFlasherReleases(false);
-    const release = cache.releases.find((r) => r.tag === tag);
-    if (!release) {
-      return res.status(404).json({ error: 'Release nicht gefunden' });
-    }
-
-    const asset = release.assets[board.id];
-    if (!asset) {
-      return res.status(404).json({
-        error: `Kein Firmware-Asset für ${board.name} in ${tag} gefunden`,
-      });
-    }
-
-    res.setHeader('Cache-Control', 'no-cache');
-    return res.json({
-      name: `CarinthiaMesh Observer (${board.name})`,
-      version: release.tag,
-      new_install_prompt_erase: true,
-      builds: [
-        {
-          chipFamily: board.chip,
-          parts: [
-            {
-              path: `/flasher/api/download/${encodeURIComponent(release.tag)}/${encodeURIComponent(asset.name)}`,
-              offset: board.offset || 0,
-            },
-          ],
-        },
-      ],
-    });
-  } catch (err) {
-    console.error('[flasher] Error building manifest:', err.message);
-    return res.status(err.statusCode || 500).json({ error: err.message });
-  }
-});
-
 // GET /flasher/api/download/:tag/:asset -> Proxy & stream .bin from GitHub (solves CORS)
 app.get('/flasher/api/download/:tag/:asset', async (req, res) => {
   try {

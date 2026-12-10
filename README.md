@@ -132,3 +132,12 @@ Im CoreScope-`location /`-Block ergänzen (CoreScope-Dateien bleiben unveränder
         sub_filter_types text/html;
     }
 ```
+
+---
+
+## Lizenz & Mitwirkende
+
+Dieses Projekt steht unter der **[MIT-Lizenz](LICENSE)** (`Copyright (c) 2026 Thomas`).
+
+- **Projektinitiator & Maintainer:** Thomas (`JhoGraessl`)
+- **AI-Co-Entwicklung:** Antigravity (Google DeepMind)
