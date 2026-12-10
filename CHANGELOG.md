@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.0 (2026-12-10)
+
+### Web-Flasher (`/flasher`)
+- Neue ESP32-S3 Board-Targets im Flasher ergänzt: **Heltec WiFi LoRa 32 V4** (`heltec_v4`), **Heltec Wireless Stick Lite V3** (`heltec_wsl3`) und **LilyGO T3-S3 (SX1262)** (`lilygo_t3s3`).
+- Klare Status-Kennzeichnung pro Board-Karte (`Getestet` für Heltec V3, `Vorbereitet (ungetestet)` für alle weiteren Boards) inkl. eigener SVG-Board-Grafiken.
+- Dynamische `flashSize` pro Board (`4MB` für LilyGO T3-S3, `8MB` für alle übrigen ESP32-S3-Boards) beim `esptool-js` Flash-Vorgang.
+
 ## v1.1.1 (2026-12-10)
 
 ### Health-Addon
