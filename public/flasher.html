@@ -2098,33 +2098,50 @@
         };
 
         const sendLine = async (line) => {
-          await writer.write(encoder.encode(line + '\n'));
+          const bytes = encoder.encode(line + '\n');
+          const CHUNK_SIZE = 64;
+          if (bytes.length <= CHUNK_SIZE) {
+            await writer.write(bytes);
+            return;
+          }
+          for (let offset = 0; offset < bytes.length; offset += CHUNK_SIZE) {
+            await writer.write(bytes.subarray(offset, offset + CHUNK_SIZE));
+            await sleep(5);
+          }
         };
 
-        // 1. Sniff for ~600 ms after port.open + setSignals to detect ESP32-S3 boot reset
+        const clearQueue = () => {
+          lineQueue.length = 0;
+        };
+
+        // 1. Sniff for ~800 ms after port.open + setSignals to detect ESP32-S3 boot reset
         let bootDetected = false;
         let setupCompleted = false;
-        const sniffDeadline = Date.now() + 600;
+        const sniffDeadline = Date.now() + 800;
         while (Date.now() < sniffDeadline) {
           const evt = await nextLine(sniffDeadline - Date.now());
           if (evt.timeout || evt.done) break;
-          if (SETUP_DONE_RE.test(evt.line)) {
-            setupCompleted = true;
-            break;
-          }
           if (BOOT_START_RE.test(evt.line)) {
             bootDetected = true;
-            break;
+            setupCompleted = false;
+            continue;
+          }
+          if (SETUP_DONE_RE.test(evt.line)) {
+            setupCompleted = true;
           }
         }
 
-        // 2. If boot output was detected, wait up to 5 s for "[SYS] Setup abgeschlossen."
+        // 2. If boot output was detected, wait up to 25 s for "[SYS] Setup abgeschlossen."
         if (bootDetected && !setupCompleted) {
           appendLog('[config] Boot-Output erkannt – warte auf "[SYS] Setup abgeschlossen."…\n');
-          const bootDeadline = Date.now() + 5000;
+          const bootDeadline = Date.now() + 25000;
           while (Date.now() < bootDeadline) {
             const evt = await nextLine(bootDeadline - Date.now());
             if (evt.timeout || evt.done) break;
+            if (BOOT_START_RE.test(evt.line)) {
+              setupCompleted = false;
+              continue;
+            }
             if (SETUP_DONE_RE.test(evt.line)) {
               setupCompleted = true;
               appendLog('[config] Boot abgeschlossen, Gerät bereit.\n');
@@ -2132,13 +2149,14 @@
             }
           }
           if (!setupCompleted) {
-            appendLog('[config] Boot-Wartezeit (5 s) abgelaufen, fahre fort…\n');
+            appendLog('[config] Boot-Wartezeit (25 s) abgelaufen, fahre fort…\n');
           }
         }
 
-        // Flush newline before issuing command
+        // Flush newline & drain any stale buffered boot lines before issuing command
         await sendLine('');
-        await sleep(80);
+        await sleep(120);
+        clearQueue();
 
         // Sends command with automatic retry up to 3x (1000 ms pause) on timeout + late-reboot retry
         const sendAndRead = async (commandLine, onLine, attemptTimeoutMs, onRetryReset, maxRetries = 3) => {
@@ -2150,9 +2168,11 @@
             }
 
             let lateRebootRetried = false;
+            let waitingForRebootDone = false;
+            clearQueue();
             await sendLine(commandLine);
 
-            const deadline = Date.now() + attemptTimeoutMs;
+            let deadline = Date.now() + attemptTimeoutMs;
             let timedOut = false;
             while (true) {
               const remaining = deadline - Date.now();
@@ -2170,12 +2190,27 @@
                 throw evt.error || new Error('Serielle Verbindung wurde unerwartet getrennt');
               }
 
-              if (SETUP_DONE_RE.test(evt.line) && !lateRebootRetried) {
-                lateRebootRetried = true;
-                appendLog('[config] Später Neustart erkannt – sende Befehl automatisch erneut…\n');
+              if (BOOT_START_RE.test(evt.line) && !waitingForRebootDone) {
+                waitingForRebootDone = true;
+                deadline = Math.max(deadline, Date.now() + 25000);
+                appendLog('[config] Gerät startet gerade neu – warte auf "[SYS] Setup abgeschlossen."…\n');
                 if (typeof onRetryReset === 'function') onRetryReset();
-                await sleep(120);
+                continue;
+              }
+
+              if (SETUP_DONE_RE.test(evt.line) && (waitingForRebootDone || !lateRebootRetried)) {
+                waitingForRebootDone = false;
+                lateRebootRetried = true;
+                deadline = Date.now() + attemptTimeoutMs;
+                appendLog('[config] Boot abgeschlossen – sende Befehl erneut…\n');
+                if (typeof onRetryReset === 'function') onRetryReset();
+                await sleep(150);
+                clearQueue();
                 await sendLine(commandLine);
+                continue;
+              }
+
+              if (waitingForRebootDone) {
                 continue;
               }
 
@@ -2191,7 +2226,7 @@
           }
         };
 
-        const out = await taskFn({ sendLine, sendAndRead });
+        const out = await taskFn({ sendLine, sendAndRead, nextLine, clearQueue });
         pumpStopped = true;
         try { await reader.cancel(); } catch (_) {}
         await pumpPromise.catch(() => {});
@@ -2312,26 +2347,32 @@
       try {
         await ensureSerialPortFromClick();
         const serialized = JSON.stringify(configObj);
-        await withObserverSerial(async ({ sendLine, sendAndRead }) => {
+        await withObserverSerial(async ({ sendLine, sendAndRead, nextLine, clearQueue }) => {
           const reply = await sendAndRead(
             `CM_CFG_SET ${serialized}`,
             (line) => {
-              if (/^CM_CFG_ERR|^ERR/i.test(line)) {
+              if (/^CM_CFG_ERR\b/i.test(line)) {
                 throw new Error(`Gerät meldet Fehler: ${line}`);
               }
-              if (/^CM_CFG_OK|^OK\b|SAVED/i.test(line)) {
+              if (/^CM_CFG_OK\b/.test(line)) {
                 return line;
               }
               return undefined;
             },
-            4000,
+            5000,
             null,
             3
           );
 
           appendLog(`[config] Bestätigt (${reply}), sende CM_REBOOT…\n`);
+          clearQueue();
           await sendLine('CM_REBOOT');
-          await sleep(300);
+          const rbDeadline = Date.now() + 800;
+          while (Date.now() < rbDeadline) {
+            const evt = await nextLine(rbDeadline - Date.now());
+            if (evt.timeout || evt.done) break;
+            if (/^CM_REBOOT_OK\b/.test(evt.line)) break;
+          }
         });
 
         setCfgStatus(`${successLabel} Das Gerät startet jetzt neu.`, 'ok');
@@ -2388,20 +2429,41 @@
         return;
       }
 
+      const isWss = mqttProto === 'wss_verify' || mqttProto === 'wss_noverify';
+      const useTls = mqttProto !== 'mqtt';
+      const verifyTls = mqttProto === 'wss_verify' || mqttProto === 'mqtts_verify';
+
       const payload = {
+        wifi: {
+          ssid: wifiSsid,
+          password: wifiPass,
+        },
         wifi_ssid: wifiSsid,
         wifi_pass: wifiPass,
+        iata: iataCode,
         iata_code: iataCode,
-        mqtt_host: mqttHost,
-        mqtt_port: mqttPort,
-        mqtt_use_wss: mqttProto === 'wss_verify' || mqttProto === 'wss_noverify',
-        mqtt_tls: mqttProto !== 'mqtt',
-        mqtt_verify_cert: mqttProto === 'wss_verify' || mqttProto === 'mqtts_verify',
-        mqtt_user: mqttUser,
-        mqtt_pass: mqttPass,
+        mqtt_brokers: [
+          {
+            enabled: true,
+            name: mqttHost === 'mqtt.carinthiamesh.com' ? 'CarinthiaMesh' : mqttHost,
+            host: mqttHost,
+            port: mqttPort,
+            transport: isWss ? 'websockets' : 'tcp',
+            use_tls: useTls,
+            verify_tls: verifyTls,
+            ws_path: '/',
+            keepalive: 60,
+            user: mqttUser,
+            pass: mqttPass,
+            pub_packets: true,
+            pub_status: true,
+            pub_health: true,
+          },
+        ],
       };
 
       if (observerName) {
+        payload.node_name = observerName;
         payload.observer_name = observerName;
       }
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.3.4 (2026-12-11)
+
+### Web-Flasher (`/flasher`) – Bugfix für USB-Serial-Konfiguration (Heltec V4 / ESP32-S3)
+- **Kein False-Positive mehr auf `Saved PC:0x...`:** `CM_CFG_SET` akzeptiert jetzt strikt `CM_CFG_OK` (und bricht bei `CM_CFG_ERR` ab), statt auf das Wort `SAVED` in der ESP-ROM-Bootloader-Ausgabe (`Saved PC:0x420d601e`) anzuschlagen.
+- **Saubere Boot-Erkennung & Queue-Flush:** Veraltete serielle Zeilen im Puffer werden vor jedem Befehl geleert; bei erneutem Boot-Output (`ESP-ROM:`/`rst:0x`) wird sauber bis `[SYS] Setup abgeschlossen.` gewartet (Timeout auf 25 s erhöht) und der Befehl nach einem späten Neustart automatisch wiederholt.
+- **Chunked Serial-Write (64 Bytes / 5 ms):** Verhindert RX-Pufferüberläufe auf ESP32-S3 USB-CDC/UART beim Schreiben größerer JSON-Configs.
+- **Quick-Setup MQTT-Payload korrigiert:** Sendet jetzt das kanonische `mqtt_brokers`-Array (`transport`, `use_tls`, `verify_tls`, `ws_path`, `user`, `pass`) sowie `wifi: { ssid, password }`, `node_name` und `iata` passend zu `ConfigManager::mergeFromJson()`.
+
+## v1.3.3 (2026-12-10)
+- `ensureMobileNavItem()` in `public/health-addon.js` präzisiert, sodass `Health`/`Flasher` nicht mehr versehentlich doppelt in Node-Detail-Aktionsleisten eingefügt werden.
+
+## v1.3.2 (2026-12-10)
+- `Owner Public Key` aus dem Web-Flasher entfernt und einsteigerfreundliches Willkommens-/Anleitungs-Modal beim ersten Besuch ergänzt.
+
 ## v1.3.0 (2026-12-10)
 
 ### CoreScope-Integration & Web-Flasher
