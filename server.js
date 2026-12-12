@@ -26,7 +26,7 @@ const CONFIG = {
 // ---------------------------------------------------------------------------
 // Web-Flasher Board Definitions (extensible)
 // ---------------------------------------------------------------------------
-const BOARDS = [
+const DEFAULT_BOARDS = [
   {
     id: 'heltec_v3',
     name: 'Heltec WiFi LoRa 32 V3',
@@ -36,6 +36,7 @@ const BOARDS = [
     assetPattern: 'heltec_v3',
     flashSize: '8MB',
     tested: true,
+    otaTested: false,
     offset: 0,
   },
   {
@@ -46,7 +47,8 @@ const BOARDS = [
     features: 'OLED · PA/FEM · ADC',
     assetPattern: 'heltec_v4',
     flashSize: '8MB',
-    tested: false,
+    tested: true,
+    otaTested: true,
     offset: 0,
   },
   {
@@ -58,6 +60,7 @@ const BOARDS = [
     assetPattern: 'heltec_wsl3',
     flashSize: '8MB',
     tested: false,
+    otaTested: false,
     offset: 0,
   },
   {
@@ -69,6 +72,7 @@ const BOARDS = [
     assetPattern: 'lilygo_t3s3',
     flashSize: '4MB',
     tested: false,
+    otaTested: false,
     offset: 0,
   },
   {
@@ -80,6 +84,7 @@ const BOARDS = [
     assetPattern: 'xiao_esp32s3',
     flashSize: '8MB',
     tested: false,
+    otaTested: false,
     offset: 0,
   },
 ];
@@ -87,6 +92,7 @@ const BOARDS = [
 const FLASHER_CACHE_TTL_MS = 5 * 60 * 1000;
 let flasherReleasesCache = {
   fetchedAt: 0,
+  boards: DEFAULT_BOARDS,
   releases: [],
   assetIndex: new Map(), // `${tag}::${assetName}` -> { browser_download_url, api_url, size, name }
 };
@@ -814,6 +820,56 @@ function matchBoardAsset(binAssets, board) {
   return preferred || matches[0];
 }
 
+async function fetchBoardsFromRepo() {
+  if (!CONFIG.githubRepo) return DEFAULT_BOARDS;
+
+  const rawUrl = `https://raw.githubusercontent.com/${CONFIG.githubRepo}/main/boards.json`;
+  const headers = {
+    'User-Agent': 'carinthiamesh-health-addon',
+    Accept: 'application/json',
+  };
+  if (CONFIG.githubToken) {
+    headers.Authorization = `Bearer ${CONFIG.githubToken}`;
+  }
+
+  try {
+    const res = await fetch(rawUrl, { headers });
+    if (!res.ok) {
+      console.warn(`[flasher] boards.json fetch HTTP ${res.status}, using fallback`);
+      return flasherReleasesCache.boards && flasherReleasesCache.boards.length > 0
+        ? flasherReleasesCache.boards
+        : DEFAULT_BOARDS;
+    }
+    const parsed = await res.json();
+    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed && parsed.boards) ? parsed.boards : null;
+    if (!list || list.length === 0) {
+      return DEFAULT_BOARDS;
+    }
+
+    const normalized = list
+      .filter((b) => b && typeof b.id === 'string' && b.id.trim() && typeof b.name === 'string')
+      .map((b) => ({
+        id: b.id.trim(),
+        name: b.name.trim(),
+        chip: String(b.chip || 'ESP32-S3'),
+        manufacturer: String(b.manufacturer || ''),
+        features: String(b.features || ''),
+        assetPattern: String(b.assetPattern || b.id).trim(),
+        flashSize: String(b.flashSize || '8MB'),
+        tested: Boolean(b.tested),
+        otaTested: Boolean(b.otaTested),
+        offset: Number.isFinite(Number(b.offset)) ? Number(b.offset) : 0,
+      }));
+
+    return normalized.length > 0 ? normalized : DEFAULT_BOARDS;
+  } catch (err) {
+    console.warn(`[flasher] Failed to fetch boards.json (${err.message}), using fallback`);
+    return flasherReleasesCache.boards && flasherReleasesCache.boards.length > 0
+      ? flasherReleasesCache.boards
+      : DEFAULT_BOARDS;
+  }
+}
+
 async function getFlasherReleases(forceRefresh = false) {
   if (!CONFIG.githubRepo) {
     const err = new Error('GITHUB_REPO ist nicht konfiguriert');
@@ -840,7 +896,10 @@ async function getFlasherReleases(forceRefresh = false) {
     headers.Authorization = `Bearer ${CONFIG.githubToken}`;
   }
 
-  const response = await fetch(apiUrl, { headers });
+  const [response, boards] = await Promise.all([
+    fetch(apiUrl, { headers }),
+    fetchBoardsFromRepo(),
+  ]);
   if (!response.ok) {
     // Fall back to stale cache if available
     if (flasherReleasesCache.fetchedAt > 0 && flasherReleasesCache.releases.length > 0) {
@@ -866,7 +925,7 @@ async function getFlasherReleases(forceRefresh = false) {
       );
 
       const mappedAssets = {};
-      for (const board of BOARDS) {
+      for (const board of boards) {
         const matched = matchBoardAsset(binAssets, board);
         if (matched) {
           mappedAssets[board.id] = {
@@ -896,6 +955,7 @@ async function getFlasherReleases(forceRefresh = false) {
 
   flasherReleasesCache = {
     fetchedAt: now,
+    boards,
     releases,
     assetIndex,
   };
@@ -917,7 +977,7 @@ app.get('/flasher/api/releases', async (req, res) => {
     const cache = await getFlasherReleases(force);
     return res.json({
       repo: CONFIG.githubRepo,
-      boards: BOARDS,
+      boards: cache.boards || DEFAULT_BOARDS,
       releases: cache.releases,
     });
   } catch (err) {
@@ -925,7 +985,7 @@ app.get('/flasher/api/releases', async (req, res) => {
     return res.status(err.statusCode || 500).json({
       error: err.message,
       repo: CONFIG.githubRepo,
-      boards: BOARDS,
+      boards: flasherReleasesCache.boards || DEFAULT_BOARDS,
       releases: [],
     });
   }

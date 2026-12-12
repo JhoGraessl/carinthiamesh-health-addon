@@ -1598,22 +1598,55 @@
     return document.body;
   }
 
-  function mountHealthView() {
-    let viewEl = document.getElementById('cmh-health-view');
-    if (viewEl && document.body.contains(viewEl)) return viewEl;
-
-    const target = findMainMountTarget();
-    state.hiddenSiblings = [];
+  function hideNonAddonSiblings(target) {
+    if (!target) return;
     for (const child of Array.from(target.children)) {
       if (child.id === 'cmh-health-view') continue;
       // Do not hide header/nav if target is #app or body
       const tag = child.tagName;
-      if (tag === 'HEADER' || tag === 'NAV' || child.querySelector('[data-cmh-nav="health"]')) {
+      if (
+        tag === 'HEADER' ||
+        tag === 'NAV' ||
+        child.querySelector('[data-cmh-nav="health"]') ||
+        child.querySelector('[data-cmh-nav="flasher"]')
+      ) {
         continue;
       }
-      state.hiddenSiblings.push({ el: child, prevDisplay: child.style.display });
-      child.style.display = 'none';
+      const alreadyTracked = state.hiddenSiblings.some((item) => item.el === child);
+      if (!alreadyTracked) {
+        state.hiddenSiblings.push({ el: child, prevDisplay: child.style.display });
+      }
+      if (child.style.display !== 'none') {
+        child.style.display = 'none';
+      }
     }
+  }
+
+  function restoreHiddenSiblings() {
+    for (const item of state.hiddenSiblings) {
+      if (item.el && document.body.contains(item.el)) {
+        item.el.style.display = item.prevDisplay;
+      }
+    }
+    state.hiddenSiblings = [];
+  }
+
+  function mountHealthView() {
+    const target = findMainMountTarget();
+    let viewEl = document.getElementById('cmh-health-view');
+
+    // If CoreScope finished rendering <main> after we mounted into a fallback container, re-parent cleanly
+    if (viewEl && document.body.contains(viewEl)) {
+      if (viewEl.parentElement !== target) {
+        restoreHiddenSiblings();
+        target.appendChild(viewEl);
+      }
+      hideNonAddonSiblings(target);
+      return viewEl;
+    }
+
+    restoreHiddenSiblings();
+    hideNonAddonSiblings(target);
 
     viewEl = document.createElement('div');
     viewEl.id = 'cmh-health-view';
@@ -1627,12 +1660,20 @@
     const viewEl = document.getElementById('cmh-health-view');
     if (viewEl) viewEl.remove();
 
-    for (const item of state.hiddenSiblings) {
-      if (item.el && document.body.contains(item.el)) {
-        item.el.style.display = item.prevDisplay;
+    restoreHiddenSiblings();
+  }
+
+  function ensureMountedAddonView() {
+    if (isFlasherRoute()) {
+      renderFlasherView();
+    } else if (isHealthRoute()) {
+      const existing = document.getElementById('cmh-health-view');
+      const hadContent = existing && document.body.contains(existing) && existing.children.length > 0;
+      mountHealthView();
+      if (!hadContent) {
+        renderHealthView();
       }
     }
-    state.hiddenSiblings = [];
   }
 
   function startRefreshLoop() {
@@ -3002,9 +3043,14 @@
       clearTimeout(state.navDebounceTimer);
       state.navDebounceTimer = setTimeout(() => {
         ensureNavTab();
-      }, 150);
+        if (isFlasherRoute() || isHealthRoute()) {
+          ensureMountedAddonView();
+        }
+      }, 100);
 
-      if (!isHealthRoute() && !isFlasherRoute()) {
+      if (isFlasherRoute() || isHealthRoute()) {
+        ensureMountedAddonView();
+      } else {
         scheduleAnalyticsCheck();
       }
     });

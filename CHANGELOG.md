@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.0 (2026-12-12)
+
+### Web-Flasher & CoreScope-Integration
+- **Dynamischer Board-Teststatus aus dem Firmware-Repo (`boards.json`):** `server.js` lädt Board-Definitionen inkl. `tested`/`otaTested`-Status direkt aus `boards.json` in `carinthiamesh/observer-firmware` (mit 5-Minuten-Cache und eingebautem Fallback), sodass neue Boards oder Status-Updates ohne Redeploy im Flasher erscheinen (Heltec V3 & Heltec V4 jetzt als `Getestet`).
+- **Direktaufruf von `#/flasher` & `#/health` gefixt (`observer-firmware#6`):** `public/health-addon.js` erkennt jetzt, wenn CoreScope nach dem initialen Seitenaufbau asynchron `<main>` bzw. „Page not implemented yet“ rendert, hängt die Flasher-/Health-View sauber in `<main>` um und blendet CoreScopes Fallback sofort aus.
+
 ## v1.3.4 (2026-12-11)
 
 ### Web-Flasher (`/flasher`) – Bugfix für USB-Serial-Konfiguration (Heltec V4 / ESP32-S3)
